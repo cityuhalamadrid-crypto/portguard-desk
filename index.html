@@ -23,6 +23,7 @@
         <span id="pill-marine" class="pill">Marine Telemetry: Loading...</span>
         <span id="pill-fx" class="pill">ECB FX: Loading...</span>
         <span id="pill-version" class="pill pill-accent">State v1</span>
+        <button id="btn-crisis-toggle" class="btn-warn" type="button">Simulate Red Sea Crisis Shock</button>
         <button id="btn-refresh-telemetry" class="btn-secondary" type="button">Refresh Live Marine &amp; FX</button>
       </div>
     </div>
@@ -116,9 +117,11 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2>3. Cost vs. CVaR-95 Pareto Frontier &amp; Tomlin Split</h2>
-          <span class="tag tag-pareto">Rockafellar-Uryasev + Tomlin (2006)</span>
+          <h2>3. Maritime Route Map, Pareto Frontier &amp; Tomlin Split</h2>
+          <span class="tag tag-pareto">Rockafellar-Uryasev + Tomlin-Inspired</span>
         </div>
+        <div id="crisis-banner" class="verify-banner fail" style="margin-bottom:10px" hidden></div>
+        <svg id="route-map-svg" viewBox="0 0 540 165" class="pareto-svg" style="margin-bottom:10px" role="img" aria-label="Global Maritime Corridor Risk Map"></svg>
         <svg id="pareto-svg" viewBox="0 0 540 260" class="pareto-svg" role="img" aria-label="2D Expected Cost versus CVaR 95 Pareto Frontier"></svg>
         <div id="tomlin-box" class="tomlin-box"></div>
       </div>
@@ -172,12 +175,18 @@
           <div class="btn-row">
             <button type="submit" class="btn-primary">Sign &amp; Commit Routing Charter</button>
             <button id="btn-verify-latest" type="button" class="btn-secondary">Verify Latest Receipt</button>
+            <button id="btn-export-receipt" type="button" class="btn-secondary">Export Receipt JSON</button>
             <button id="btn-tamper-test" type="button" class="btn-warn">Simulate +$1 Tamper Test</button>
           </div>
           <p id="charter-status" class="panel-sub" role="status"></p>
           <div id="verify-output" class="verify-banner" role="status"></div>
         </form>
         <div id="receipt-list" class="receipt-list"></div>
+        <div class="sly-box" style="margin-top:12px">
+          <div class="sly-head"><strong>Independent Receipt JSON Verifier (Edit 1 Byte to Test)</strong></div>
+          <textarea id="verifier-json-input" rows="3" style="width:100%;margin-top:6px;background:#080e1a;color:#e2e8f0;border:1px solid #263653;border-radius:8px;padding:8px;font-family:ui-monospace,monospace;font-size:11px" placeholder="Click 'Export Receipt JSON' above to load a signed charter here, optionally edit 1 character, then verify..."></textarea>
+          <button id="btn-verify-pasted" type="button" class="btn-secondary" style="margin-top:6px">Verify Pasted Receipt JSON</button>
+        </div>
       </div>
 
       <div class="panel">

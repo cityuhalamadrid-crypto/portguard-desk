@@ -32,6 +32,7 @@ class PortGuardPage {
     this.charters = [];
     this.egressAuditLog = [];
     this._commitQueue = Promise.resolve();
+    this.crisisMode = false;
     // Private sly_data vault: strictly browser-local, NEVER returned by getPublicState() or sent to peers.
     this.privateSlyVault = {
       poNumber: "PO-HKG-2027-8841",
@@ -301,6 +302,31 @@ class PortGuardPage {
     return res;
   }
 
+  toggleRedSeaCrisis() {
+    this.crisisMode = !this.crisisMode;
+    this.stateVersion += 1;
+    const readings = { ...this.liveMarine.readings };
+    if (this.crisisMode) {
+      readings.bab_el_mandeb = {
+        waveHeightM: 5.2,
+        swellHeightM: 3.8,
+        wavePeriodS: 11.4,
+        source: "crisis_shock_replay",
+        observedAt: new Date().toISOString(),
+      };
+      readings.suez_canal = {
+        waveHeightM: 4.1,
+        swellHeightM: 2.9,
+        wavePeriodS: 9.8,
+        source: "crisis_shock_replay",
+        observedAt: new Date().toISOString(),
+      };
+    }
+    this.evaluation = evaluateAllCorridors(this.profile, readings, this.fxData, 2000);
+    this.render();
+    return { crisisMode: this.crisisMode, evaluation: this.evaluation };
+  }
+
   async refreshTelemetry() {
     const [marine, fx] = await Promise.all([
       fetchLiveMarineTelemetry(),
@@ -346,6 +372,14 @@ class PortGuardPage {
           if (out) out.textContent = Number(byId(id).value).toFixed(2);
           syncFromInputs();
         });
+      }
+    });
+
+    byId("btn-crisis-toggle")?.addEventListener("click", () => {
+      this.toggleRedSeaCrisis();
+      const btn = byId("btn-crisis-toggle");
+      if (btn) {
+        btn.textContent = this.crisisMode ? "Exit Red Sea Crisis Shock" : "Simulate Red Sea Crisis Shock";
       }
     });
 
@@ -407,6 +441,31 @@ class PortGuardPage {
       if (out) {
         out.textContent = res.valid ? `PASS: ${res.reason}` : `FAIL: ${res.reason}`;
         out.className = res.valid ? "verify-banner pass" : "verify-banner fail";
+      }
+    });
+
+    byId("btn-export-receipt")?.addEventListener("click", () => {
+      const box = byId("verifier-json-input");
+      if (!box) return;
+      if (this.charters.length === 0) {
+        box.value = "Commit a routing charter first, then click Export Receipt JSON.";
+        return;
+      }
+      box.value = JSON.stringify(this.charters[0], null, 2);
+    });
+
+    byId("btn-verify-pasted")?.addEventListener("click", async () => {
+      const box = byId("verifier-json-input");
+      const out = byId("verify-output");
+      if (!box || !out) return;
+      try {
+        const parsed = JSON.parse(box.value);
+        const res = await verifyCharterReceipt(parsed);
+        out.textContent = res.valid ? `INDEPENDENT VERIFIER PASS: ${res.reason}` : `INDEPENDENT VERIFIER FAIL: ${res.reason}`;
+        out.className = res.valid ? "verify-banner pass" : "verify-banner fail";
+      } catch {
+        out.textContent = "INDEPENDENT VERIFIER FAIL: Invalid JSON format.";
+        out.className = "verify-banner fail";
       }
     });
 
@@ -484,7 +543,8 @@ class PortGuardPage {
         .join("");
     }
 
-    // Render Pareto SVG & Tomlin split
+    // Render Route SVG Map, Pareto SVG & Tomlin split
+    this.renderRouteMapSvg();
     this.renderParetoSvg();
     this.renderTomlinBox();
     this.renderCorridorTable();
@@ -497,6 +557,47 @@ class PortGuardPage {
       badge.setAttribute("teu", String(this.profile.teuCount));
       badge.setAttribute("sla", String(this.profile.targetSlaDays));
     }
+  }
+
+  renderRouteMapSvg() {
+    const svg = document.getElementById("route-map-svg");
+    const banner = document.getElementById("crisis-banner");
+    if (banner) {
+      if (this.crisisMode) {
+        const t = this.evaluation.tomlinDualSourcing;
+        banner.hidden = false;
+        banner.textContent = `RED SEA CRISIS SHOCK ACTIVE (Bab el-Mandeb 5.2m / Suez 4.1m): Optimal allocation automatically shifts to ${t ? `${t.primaryTeu}/${t.teuCount} TEU ${t.primaryName} + ${t.backupTeu}/${t.teuCount} TEU ${t.backupName}` : this.evaluation.corridors[0]?.name} (Blended CVaR-95: $${t ? t.blendedCvar95CostUsd.toLocaleString() : this.evaluation.corridors[0]?.cvar95CostUsd.toLocaleString()}).`;
+      } else {
+        banner.hidden = true;
+      }
+    }
+    if (!svg) return;
+    const cpById = Object.fromEntries(this.evaluation.chokepoints.map((c) => [c.id, c]));
+    const colorOf = (id) => {
+      const r = cpById[id]?.riskScore || 0;
+      return r >= 55 ? "#ef4444" : r >= 30 ? "#f59e0b" : "#10b981";
+    };
+    svg.innerHTML = `
+      <rect x="0" y="0" width="540" height="165" fill="#080e1a" rx="10" />
+      <!-- Stylized Eurasia / Africa coastline silhouettes -->
+      <path d="M40,24 L155,22 L210,48 L245,44 L365,32 L495,52 L485,82 L415,86 L360,96 L310,72 L245,74 L218,92 L175,88 L155,65 L95,62 Z" fill="#13223b" stroke="#263653" />
+      <path d="M125,74 L205,74 L240,104 L215,152 L175,154 L145,118 Z" fill="#13223b" stroke="#263653" />
+      <!-- Sea-Air Dubai Corridor -->
+      <path d="M445,76 Q360,44 275,66 Q180,32 115,36" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="4 3" />
+      <!-- Suez Direct Corridor -->
+      <path d="M445,76 Q385,105 335,100 Q268,94 235,88 Q210,74 185,54 Q145,42 115,36" fill="none" stroke="${this.crisisMode ? "#ef4444" : "#38bdf8"}" stroke-width="2.5" />
+      <!-- Cape of Good Hope Corridor -->
+      <path d="M445,76 Q375,125 275,148 Q195,160 140,140 Q108,95 115,36" fill="none" stroke="#f59e0b" stroke-width="2.2" />
+      <!-- Chokepoint Nodes -->
+      <circle cx="445" cy="76" r="5" fill="${colorOf("taiwan_strait")}" /><text x="452" y="79" fill="#e2e8f0" font-size="9.5">HKG / Taiwan St.</text>
+      <circle cx="382" cy="100" r="5" fill="${colorOf("malacca_strait")}" /><text x="389" y="112" fill="#94a3b8" font-size="9">Malacca</text>
+      <circle cx="242" cy="89" r="${this.crisisMode ? 7.5 : 5.5}" fill="${colorOf("bab_el_mandeb")}" stroke="#fff" stroke-width="1" /><text x="249" y="96" fill="#fde68a" font-size="9.5" font-weight="700">Bab el-Mandeb</text>
+      <circle cx="212" cy="70" r="5" fill="${colorOf("suez_canal")}" /><text x="219" y="69" fill="#e2e8f0" font-size="9">Suez</text>
+      <circle cx="185" cy="152" r="5" fill="${colorOf("cape_good_hope")}" /><text x="193" y="156" fill="#e2e8f0" font-size="9">Cape of Good Hope</text>
+      <circle cx="115" cy="36" r="5" fill="#38bdf8" /><text x="58" y="39" fill="#e2e8f0" font-size="9.5" font-weight="700">Rotterdam</text>
+      <!-- Legend -->
+      <text x="14" y="155" fill="#94a3b8" font-size="9">Lines: Cyan/Red=Suez · Amber=Cape · Dashed Green=Sea-Air DXB</text>
+    `;
   }
 
   renderParetoSvg() {
