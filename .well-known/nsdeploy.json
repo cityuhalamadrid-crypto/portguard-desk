@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "portguard_desk",
+      "front_man": "portguard_coordinator",
+      "aliases": [
+        "portguard_desk",
+        "portguard_coordinator"
+      ],
+      "url": "portguard_desk"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

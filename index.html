@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PortGuard Desk — Open Agentic Maritime CVaR-95 & Dual-Sourcing Optimizer</title>
+  <meta name="description" content="Privacy-first Open Agentic Website (MVP Profile 0.3) for maritime disruption rerouting using Rockafellar-Uryasev CVaR-95, Tomlin (2006) dual-sourcing, live Open-Meteo marine telemetry, ECB FX rates, and ECDSA P-256 signed routing charters." />
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="script.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">PG</div>
+        <div>
+          <h1>PortGuard Desk</h1>
+          <p class="subtitle">Open Agentic Maritime Disruption, CVaR-95 &amp; Tomlin Dual-Sourcing Desk · MVP Profile 0.3</p>
+        </div>
+      </div>
+      <div class="status-pills">
+        <span id="pill-marine" class="pill">Marine Telemetry: Loading...</span>
+        <span id="pill-fx" class="pill">ECB FX: Loading...</span>
+        <span id="pill-version" class="pill pill-accent">State v1</span>
+        <button id="btn-refresh-telemetry" class="btn-secondary" type="button">Refresh Live Marine &amp; FX</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Chokepoint Live Radar -->
+    <section class="panel" aria-labelledby="chokepoints-heading">
+      <div class="panel-head">
+        <div>
+          <h2 id="chokepoints-heading">1. Live Global Chokepoint Marine Risk Radar</h2>
+          <p class="panel-sub">Real-time wave &amp; swell telemetry from Open-Meteo Marine API driving dynamic disruption probability (zero AI key needed).</p>
+        </div>
+      </div>
+      <div id="chokepoint-grid" class="chokepoint-grid"></div>
+    </section>
+
+    <!-- Workbench + Pareto Frontier -->
+    <section class="grid-2" aria-label="Operations Research Workbench">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>2. Shipment &amp; Risk-Aversion Parameters</h2>
+          <span class="tag tag-pareto">2,000 Seeded MC Trials</span>
+        </div>
+        <div class="form-grid">
+          <label>
+            Trade Lane
+            <select id="input-lane">
+              <option value="East Asia -> Northern Europe" selected>East Asia -&gt; Northern Europe</option>
+              <option value="all">All Global Corridors</option>
+              <option value="East Asia -> US West Coast">East Asia -&gt; US West Coast</option>
+              <option value="East Asia -> US East Coast">East Asia -&gt; US East Coast</option>
+              <option value="East Asia -> ASEAN Hub">East Asia -&gt; ASEAN Hub</option>
+            </select>
+          </label>
+          <label>
+            Volume (TEU)
+            <input id="input-teu" type="number" min="1" max="500" value="12" />
+          </label>
+          <label>
+            Cargo Value / TEU (USD)
+            <input id="input-cargo-val" type="number" min="1000" max="2000000" step="1000" value="85000" />
+          </label>
+          <label>
+            Target SLA (Days)
+            <input id="input-sla" type="number" min="5" max="90" value="32" />
+          </label>
+          <label>
+            Stockout Penalty ($/TEU/day)
+            <input id="input-penalty" type="number" min="0" max="25000" step="50" value="650" />
+          </label>
+          <label>
+            Reporting Currency (ECB FX)
+            <select id="input-currency">
+              <option value="USD">USD</option>
+              <option value="EUR">EUR</option>
+              <option value="HKD">HKD</option>
+              <option value="SGD">SGD</option>
+              <option value="CNY">CNY</option>
+              <option value="GBP">GBP</option>
+              <option value="JPY">JPY</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="slider-label">
+          <span>Risk Aversion λ (0 = Pure E[Cost], 1 = Pure CVaR-95 Tail Risk): <strong id="lambda-value">0.45</strong></span>
+          <input id="input-lambda" type="range" min="0" max="1" step="0.05" value="0.45" />
+        </label>
+
+        <!-- Private sly_data vault -->
+        <div class="sly-box">
+          <div class="sly-head">
+            <strong>Local Private <code>sly_data</code> Vault (Deny-by-Default)</strong>
+            <span class="tag tag-best">NEVER LEAVES TAB</span>
+          </div>
+          <p class="panel-sub">Stored strictly in browser memory. Blocked from public agent reads, cross-origin peers, and receipt plaintext (only salted SHA-256 commitment recorded).</p>
+          <div class="form-grid compact">
+            <label>PO Code <input id="sly-po" type="text" value="PO-HKG-2027-8841" /></label>
+            <label>Supplier <input id="sly-supplier" type="text" value="Shenzhen Precision Photonics Co." /></label>
+            <label>Gross Margin <input id="sly-margin" type="text" value="24.5%" /></label>
+            <label>Ops Email <input id="sly-email" type="text" value="ops-director@pacific-meridian.example" /></label>
+          </div>
+          <div class="egress-tester">
+            <input id="egress-input" type="text" value="Audit carrier for PO-HKG-2027-8841 from Shenzhen Precision Photonics Co., reply ops-director@pacific-meridian.example" aria-label="Test outbound peer request" />
+            <button id="btn-test-egress" class="btn-secondary" type="button">Test Egress Firewall</button>
+          </div>
+          <div id="egress-output" class="egress-result" role="status">Click "Test Egress Firewall" to verify deterministic PII &amp; sly_data scrubbing before peer calls.</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>3. Cost vs. CVaR-95 Pareto Frontier &amp; Tomlin Split</h2>
+          <span class="tag tag-pareto">Rockafellar-Uryasev + Tomlin (2006)</span>
+        </div>
+        <svg id="pareto-svg" viewBox="0 0 540 260" class="pareto-svg" role="img" aria-label="2D Expected Cost versus CVaR 95 Pareto Frontier"></svg>
+        <div id="tomlin-box" class="tomlin-box"></div>
+      </div>
+    </section>
+
+    <!-- Ranked Corridor Table -->
+    <section class="panel" aria-labelledby="corridors-heading">
+      <div class="panel-head">
+        <div>
+          <h2 id="corridors-heading">4. Deterministic Corridor Evaluation Table</h2>
+          <p class="panel-sub">Ranked by risk-adjusted objective J(λ) = (1 - λ) · E[Cost] + λ · CVaR₉₅[Cost].</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Corridor</th>
+              <th class="num">Transit (P95)</th>
+              <th class="num">On-Time SLA</th>
+              <th class="num">E[Cost]</th>
+              <th class="num">CVaR-95</th>
+              <th class="num">Scope 3 CO₂e</th>
+            </tr>
+          </thead>
+          <tbody id="corridor-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Charter Commitment + Community Badge -->
+    <section class="grid-2" aria-label="Routing Charter Vault and Community Component">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>5. Signed Routing Charter Vault (ECDSA P-256)</h2>
+          <span class="tag tag-best">Irreversible · Optimistic Lock</span>
+        </div>
+        <form id="form-lock-charter" class="charter-form">
+          <label>
+            Selected Corridor
+            <select id="charter-corridor"></select>
+          </label>
+          <label>
+            Public Shipper Organization Name
+            <input id="charter-shipper" type="text" required minlength="2" maxlength="80" value="Pacific Meridian Logistics Ltd." />
+          </label>
+          <label class="check-row">
+            <input id="charter-tomlin" type="checkbox" checked />
+            Record optimal Tomlin (2006) dual-sourcing split in signed charter
+          </label>
+          <div class="btn-row">
+            <button type="submit" class="btn-primary">Sign &amp; Commit Routing Charter</button>
+            <button id="btn-verify-latest" type="button" class="btn-secondary">Verify Latest Receipt</button>
+            <button id="btn-tamper-test" type="button" class="btn-warn">Simulate +$1 Tamper Test</button>
+          </div>
+          <p id="charter-status" class="panel-sub" role="status"></p>
+          <div id="verify-output" class="verify-banner" role="status"></div>
+        </form>
+        <div id="receipt-list" class="receipt-list"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>6. Open Agentic Web Community Reuse</h2>
+          <span class="tag tag-pareto">callerOrigins: ["*"]</span>
+        </div>
+        <p class="panel-sub">Any Open Agentic Website can call PortGuard Desk's 3 public read-only actions (<code>get_desk_state</code>, <code>compare_corridors_cvar</code>, <code>verify_charter_receipt</code>) via our CORS action bridge, or drop in our zero-dependency Web Component:</p>
+        <div class="badge-preview-box">
+          <portguard-corridor-badge id="live-badge-preview" corridor="asia-eu-suez" teu="12" sla="32"></portguard-corridor-badge>
+        </div>
+        <pre class="code-snippet">&lt;script type="module" src="./js/portguard-badge.js"&gt;&lt;/script&gt;
+&lt;portguard-corridor-badge corridor="asia-eu-suez" teu="12" sla="32"&gt;&lt;/portguard-corridor-badge&gt;</pre>
+        <div class="peer-info">
+          <strong>Federated Cross-Origin Peer:</strong>
+          <span>Calls <a href="https://montbaga.github.io/agent-customs/" target="_blank" rel="noopener">Agent Customs</a> after an explicit visitor Consent Card to audit external carrier agentic websites before chartering.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Official Open Agentic Web Assistant Mount -->
+    <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading">Ask PortGuard Desk (3-Agent Neuro SAN Runtime)</h2>
+      <p class="panel-sub">Coordinator + Risk Quant Analyst + Charter Compliance Officer running 100% in your browser on your own AI provider key (Mozilla Otari, OpenRouter, Google, or OpenAI).</p>
+      <p class="assistant-note">Your chat messages and public workbench data go only to the LLM provider you configure below. Private <code>sly_data</code> never leaves this tab, and irreversible charter commits require explicit confirmation.</p>
+      <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the deterministic CVaR-95 workbench above.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>PortGuard Desk · Open Source (MIT) · Built for the Open Agentic Web Challenge (MVP Profile 0.3) · Deterministic OR Engine: Rockafellar &amp; Uryasev (2000) CVaR + Tomlin (2006, <em>Management Science</em>) Dual-Sourcing.</p>
+  </footer>
+</body>
+</html>

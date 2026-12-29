@@ -1,0 +1,85 @@
+{
+  "brand": "PortGuard Desk Assistant",
+  "networks": [
+    {
+      "name": "portguard_desk",
+      "front_man": "portguard_coordinator",
+      "hocon": "./portguard_desk.network.json",
+      "description": "Compare maritime corridors using live marine telemetry, CVaR-95 tail-risk simulation, and Tomlin dual-sourcing splits, and issue ECDSA P-256 signed routing charters.",
+      "tags": [
+        "agentified-website",
+        "supply-chain",
+        "operations-research",
+        "cvar-optimization"
+      ],
+      "sample_queries": [
+        "Compare Asia to Northern Europe corridors for 12 TEU with a 32-day SLA and explain the Tomlin dual-sourcing split.",
+        "Update the shipment profile to 20 TEU, 28-day SLA, and risk aversion 0.75 in EUR.",
+        "Lock a signed routing charter on the top risk-adjusted corridor for shipper Pacific Meridian Ltd.",
+        "Ask Agent Customs to inspect https://montbaga.github.io/agent-customs/agent_customs before we trust a peer.",
+        "Can you wire freight payment or book a real container slot with Maersk?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://montbaga.github.io"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only Agent Customs in allowed_peers after visitor consent, plus page-local and shared read-only actions."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "portguard_desk",
+    "front_man": "portguard_coordinator",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0f4c81"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "portguard_desk",
+        "front_man": "portguard_coordinator",
+        "aliases": [
+          "portguard_desk",
+          "portguard_coordinator"
+        ],
+        "url": "portguard_desk"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_desk_state",
+      "update_shipment_profile",
+      "compare_corridors_cvar",
+      "lock_routing_charter",
+      "verify_charter_receipt"
+    ]
+  }
+}
