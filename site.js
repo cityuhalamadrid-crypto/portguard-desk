@@ -136,21 +136,22 @@ export class AssistantMount {
     if (action !== "lock_routing_charter") {
       return { rows: [] };
     }
-    const check = App.page.checkLockRoutingCharter(args);
-    if (!check.ok) {
-      return { refusal: check.reason };
+    const proposal = App.page.buildCharterProposal(args);
+    if (!proposal.ok) {
+      return { refusal: proposal.reason };
     }
-    const { corridor, shipperName } = check;
     const rows = [
-      ["Shipper", shipperName],
-      ["Corridor", `${corridor.name} (${corridor.corridorId})`],
-      ["Volume / SLA", `${App.page.profile.teuCount} TEU · Target ${App.page.profile.targetSlaDays} days`],
-      ["Expected Landed Cost", `$${corridor.expectedCostUsd.toLocaleString()} USD`],
-      ["Tail Risk (CVaR-95)", `$${corridor.cvar95CostUsd.toLocaleString()} USD`],
-      ["On-Time SLA Prob", `${Math.round(corridor.onTimeSlaProb * 100)}%`],
-      ["Scope 3 CO2e", `${corridor.scope3TonnesCo2e} metric tonnes`],
-      ["Tomlin Dual-Sourcing", args.useTomlinSplit ? "Included in charter" : "Single corridor"],
-      ["State Version", `v${App.page.stateVersion} (optimistic lock)`],
+      ["Destination Origin", typeof document !== "undefined" ? new URL(document.URL).origin : "local"],
+      ["Shipper", proposal.shipperName],
+      ["Trade Lane", proposal.lane],
+      ["Allocation", proposal.allocationSummary],
+      ["Volume / SLA", `${proposal.profileSnapshot.teuCount} TEU · Target ${proposal.profileSnapshot.targetSlaDays} days`],
+      ["Expected Landed Cost", `$${proposal.expectedCostUsd.toLocaleString()} USD`],
+      ["Nominal CVaR-95", `$${proposal.cvar95CostUsd.toLocaleString()} USD`],
+      ["Wasserstein Worst-Case CVaR", `$${proposal.worstCaseCvar95Usd.toLocaleString()} USD (ε=$${proposal.profileSnapshot.wassersteinEpsilonUsdPerTeu}/TEU)`],
+      ["Whole-Shipment SLA Prob", `${(proposal.wholeShipmentSlaProb * 100).toFixed(1)}% (floor β=${Math.round(proposal.profileSnapshot.serviceFloorBeta * 100)}%)`],
+      ["Scope 3 CO2e", `${proposal.scope3TonnesCo2e} metric tonnes`],
+      ["State Version", `v${proposal.snapshotVersion} (atomic optimistic lock)`],
     ];
     return { rows };
   }

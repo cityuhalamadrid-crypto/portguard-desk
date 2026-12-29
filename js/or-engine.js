@@ -1,12 +1,14 @@
-// PortGuard Desk Operations Research & Cryptographic Verification Engine (v3 — Codex Audited).
-// Paper-to-Software Grounding:
-// 1. Rockafellar & Uryasev (2000), "Optimization of Conditional Value-at-Risk", Journal of Risk:
-//    Exact empirical CVaR_0.95 averaging the worst floor/round(0.05*N) equiprobable scenarios.
-// 2. Tomlin-inspired Mean-CVaR Dual-Corridor Allocation (Tomlin 2006, Management Science):
-//    Exact enumeration over ALL compatible same-lane corridor pairs and integer TEU splits
-//    k in {0..TEU}, comparing unrounded J(lambda) = (1 - lambda)*E[L] + lambda*CVaR_0.95[L].
-// 3. Common Random Numbers (CRN) per Chokepoint (Glasserman & Yao):
-//    Fixed base-ID seeds so paired sensitivity comparisons across wave/parameter shifts are exact.
+// PortGuard Desk v5 — Top-Tier Operations Research & Cryptographic Verification Engine.
+// Paper-to-Software Materialization:
+// 1. Rockafellar & Uryasev (2000, 2002): Exact general discrete-distribution CVaR_alpha:
+//      CVaR_alpha(L) = min_t [ t + (1 / (N*(1 - alpha))) * sum_i max(0, L_i - t) ]
+// 2. Mohajerin Esfahani & Kuhn (2018, Mathematical Programming, Thm 6.3 & §7.1):
+//      Exact Wasserstein-1 Distributionally Robust Mean-CVaR over joint per-TEU cost vector:
+//      J_robust(q) = (1 - lambda)*E[L] + lambda*CVaR_0.95(L) + epsilon*(1 + 19*lambda)*||q||_2
+// 3. Tomlin-Inspired Integer-TEU Dual-Corridor Allocation (Tomlin 2006, Management Science)
+//      with Empirical Whole-Shipment Service Chance Constraint:
+//      P( max_{j: q_j > 0} T_j <= D ) >= beta
+// 4. Glasserman & Yao Fixed-Seed Common Random Numbers (CRN) per Chokepoint.
 
 import {
   BASELINE_FX_RATES,
@@ -42,25 +44,64 @@ function sampleNormal(rng) {
 }
 
 /**
- * Exact empirical VaR_alpha and Rockafellar-Uryasev CVaR_alpha for N equiprobable losses.
- * For alpha = 0.95 and N = 2000, tailCount = 100 (exact worst 5% scenarios, indices 1900..1999).
+ * Exact Rockafellar & Uryasev (2002) general discrete empirical VaR_alpha and CVaR_alpha.
+ * Handles arbitrary N and fractional tail mass N*(1-alpha) exactly without off-by-one error:
+ *   VaR_alpha  = L_{(ceil(N * alpha))} (1-indexed lower quantile)
+ *   CVaR_alpha = VaR_alpha + (1 / (N * (1 - alpha))) * sum_i max(0, L_i - VaR_alpha)
  */
 export function computeExactVarCvar(samples, alpha = 0.95) {
-  const n = samples.length;
-  const sorted = Float64Array.from(samples).sort();
-  const tailCount = Math.max(1, Math.round((1 - alpha) * n));
-  const tailStart = n - tailCount;
-  const varVal = sorted[tailStart];
-  let tailSum = 0;
-  for (let i = tailStart; i < n; i += 1) {
-    tailSum += sorted[i];
+  if (!samples || samples.length === 0) {
+    throw new Error("computeExactVarCvar requires a non-empty sample array.");
   }
+  if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
+    throw new Error(`alpha must be strictly in (0, 1); received ${alpha}`);
+  }
+  const n = samples.length;
+  const sorted = new Float64Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const v = samples[i];
+    if (!Number.isFinite(v)) {
+      throw new Error(`Non-finite sample encountered at index ${i}`);
+    }
+    sorted[i] = v;
+  }
+  sorted.sort();
+
+  const varIdx = Math.min(n - 1, Math.max(0, Math.ceil(n * alpha) - 1));
+  const varVal = sorted[varIdx];
+  let excessSum = 0;
+  for (let i = varIdx + 1; i < n; i += 1) {
+    excessSum += sorted[i] - varVal;
+  }
+  const cvarVal = varVal + excessSum / (n * (1 - alpha));
+
   return {
     varVal,
-    cvarVal: tailSum / tailCount,
+    cvarVal,
     p50Val: sorted[Math.floor(0.5 * (n - 1))],
     p95Val: varVal,
-    tailCount,
+    tailMass: n * (1 - alpha),
+  };
+}
+
+/**
+ * Mohajerin Esfahani & Kuhn (2018, Mathematical Programming, Thm 6.3 & §7.1):
+ * Exact Wasserstein-1 Distributionally Robust Mean-CVaR objective for Euclidean cost-vector ball
+ * of radius `epsilonUsdPerTeu` (USD/TEU) around the empirical joint corridor cost distribution.
+ */
+export function computeWassersteinDroMetrics(meanCost, cvar95Cost, lambda, epsilonUsdPerTeu, teuAllocationVector) {
+  const eps = Math.max(0, Number(epsilonUsdPerTeu) || 0);
+  const exposureNorm = Math.hypot(...teuAllocationVector); // ||q||_2
+  const nominal = (1 - lambda) * meanCost + lambda * cvar95Cost;
+  // Max Lipschitz slope of (1-lambda)*L + lambda*CVaR_0.95(L) is (1-lambda) + lambda/0.05 = 1 + 19*lambda
+  const robustnessPremium = eps * (1 + 19 * lambda) * exposureNorm;
+  const worstCaseCvar95 = cvar95Cost + 20 * eps * exposureNorm;
+  return {
+    exposureNorm: Number(exposureNorm.toFixed(4)),
+    nominalExact: nominal,
+    robustnessPremiumExact: robustnessPremium,
+    robustExact: nominal + robustnessPremium,
+    worstCaseCvar95Exact: worstCaseCvar95,
   };
 }
 
@@ -109,10 +150,6 @@ export function assessChokepointRisk(chokepoint, liveReading = null) {
   };
 }
 
-/**
- * Pre-sample Common Random Numbers (CRN) per chokepoint using FIXED chokepoint-ID seeds
- * (independent of wave height) so paired sensitivity analyses share identical underlying uniforms.
- */
 export function buildChokepointScenarios(chokepointMap, trials = 2000) {
   const scenarios = {};
   for (const base of CHOKEPOINTS) {
@@ -158,10 +195,10 @@ export function simulateCorridor(
   const teu = Math.max(1, Math.round(finiteOrDefault(profile.teuCount, 12)));
   const cargoVal = Math.max(1000, finiteOrDefault(profile.cargoValuePerTeuUsd, 85000));
   const slaDays = Math.max(3, Math.round(finiteOrDefault(profile.targetSlaDays, 32)));
-  // Preserve valid zero holding cost and zero stockout penalty!
   const holdingPct = Math.max(0, finiteOrDefault(profile.holdingCostPctAnnual, 18)) / 100;
   const stockoutPenalty = Math.max(0, finiteOrDefault(profile.stockoutPenaltyUsdPerTeuDay, 650));
   const lambda = Math.min(1, Math.max(0, finiteOrDefault(profile.riskAversionLambda, 0.45)));
+  const droEps = Math.max(0, finiteOrDefault(profile.wassersteinEpsilonUsdPerTeu, 0));
 
   const cpAssessments = corridor.chokepoints.map((cpId) => {
     const base = CHOKEPOINTS.find((c) => c.id === cpId);
@@ -216,17 +253,16 @@ export function simulateCorridor(
   const expectedCostUsdExact = costSum / trials;
   const var95CostUsdExact = costStats.varVal;
   const cvar95CostUsdExact = costStats.cvarVal;
-  const riskAdjustedObjectiveExact =
-    (1 - lambda) * expectedCostUsdExact + lambda * cvar95CostUsdExact;
+  const dro = computeWassersteinDroMetrics(expectedCostUsdExact, cvar95CostUsdExact, lambda, droEps, [teu]);
 
   const expectedTransitDays = transitSum / trials;
   const onTimeSlaProb = onTimeCount / trials;
   const scope3TonnesCo2e = (corridor.distanceKm * corridor.co2KgPerTeuKm * teu) / 1000;
 
-  const reportingCurrency = fxData?.rates?.[profile.reportingCurrency]
-    ? profile.reportingCurrency
-    : "USD";
-  const fxRate = fxData?.rates?.[reportingCurrency] || 1.0;
+  const rawRate = fxData?.rates?.[profile.reportingCurrency];
+  const validFx = Number.isFinite(rawRate) && rawRate > 0;
+  const reportingCurrency = validFx ? profile.reportingCurrency : "USD";
+  const fxRate = validFx ? rawRate : 1.0;
 
   return {
     corridorId: corridor.id,
@@ -245,11 +281,13 @@ export function simulateCorridor(
     expectedCostUsd: Math.round(expectedCostUsdExact),
     var95CostUsd: Math.round(var95CostUsdExact),
     cvar95CostUsd: Math.round(cvar95CostUsdExact),
+    worstCaseCvar95Usd: Math.round(dro.worstCaseCvar95Exact),
+    droPremiumUsd: Math.round(dro.robustnessPremiumExact),
     tailRiskPremiumUsd: Math.round(cvar95CostUsdExact - expectedCostUsdExact),
-    riskAdjustedObjectiveUsd: Math.round(riskAdjustedObjectiveExact),
+    riskAdjustedObjectiveUsd: Math.round(dro.robustExact),
     _expectedCostExact: expectedCostUsdExact,
     _cvar95Exact: cvar95CostUsdExact,
-    _objectiveExact: riskAdjustedObjectiveExact,
+    _objectiveExact: dro.robustExact,
     reportingCurrency,
     fxRate,
     expectedCostLocal: Math.round(expectedCostUsdExact * fxRate),
@@ -266,6 +304,7 @@ export function simulateCorridor(
     })),
     notes: corridor.notes,
     _costSamples: costSamples,
+    _transitSamples: transitSamples,
   };
 }
 
@@ -284,30 +323,32 @@ export function markParetoFrontier(results) {
 }
 
 /**
- * Exact Tomlin-Inspired Mean-CVaR Dual-Corridor Allocation:
- * Strictly restricts pairs to the SAME compatible origin-destination trade lane,
- * enumerates EVERY pair (A, B) in that lane and EVERY integer TEU split k in {0..teuCount},
- * and compares unrounded J(lambda) = (1 - lambda)*E[L] + lambda*CVaR_0.95[L].
+ * Exact Integer-TEU Wasserstein-DRO Mean-CVaR Allocation across at most two compatible same-lane corridors,
+ * subject to optional Whole-Shipment Service Chance Constraint: P(max_{j: q_j>0} T_j <= D) >= beta.
  */
-export function solveTomlinDualSourcing(results, lambdaInput = 0.45, teuCountInput = 12) {
+export function solveTomlinDualSourcing(
+  results,
+  lambdaInput = 0.45,
+  teuCountInput = 12,
+  epsilonUsdPerTeu = 0,
+  serviceFloorBeta = 0,
+  targetSlaDays = 32,
+) {
   if (!results || results.length < 2) {
     return null;
   }
   const lambda = Math.min(1, Math.max(0, finiteOrDefault(lambdaInput, 0.45)));
   const teuCount = Math.max(1, Math.round(finiteOrDefault(teuCountInput, 12)));
+  const eps = Math.max(0, finiteOrDefault(epsilonUsdPerTeu, 0));
+  const beta = Math.min(1, Math.max(0, finiteOrDefault(serviceFloorBeta, 0)));
 
-  // Group corridors by compatible trade lane (never mix different destinations!)
   const byLane = new Map();
   for (const r of results) {
     if (!byLane.has(r.lane)) byLane.set(r.lane, []);
     byLane.get(r.lane).push(r);
   }
-
-  // Pick the lane with >= 2 corridors (prefer the active filtered lane or the one with most alternatives)
   const multiLanes = [...byLane.entries()].filter(([, arr]) => arr.length >= 2);
-  if (multiLanes.length === 0) {
-    return null;
-  }
+  if (multiLanes.length === 0) return null;
   multiLanes.sort((a, b) => b[1].length - a[1].length);
   const [targetLane, laneCorridors] = multiLanes[0];
 
@@ -315,7 +356,8 @@ export function solveTomlinDualSourcing(results, lambdaInput = 0.45, teuCountInp
   const n = laneCorridors[0]._costSamples.length;
   const blended = new Float64Array(n);
 
-  let best = null;
+  let bestFeasible = null;
+  let bestUnconstrained = null;
 
   for (let aIdx = 0; aIdx < laneCorridors.length; aIdx += 1) {
     for (let bIdx = aIdx + 1; bIdx < laneCorridors.length; bIdx += 1) {
@@ -323,31 +365,42 @@ export function solveTomlinDualSourcing(results, lambdaInput = 0.45, teuCountInp
       const cB = laneCorridors[bIdx];
       const sA = cA._costSamples;
       const sB = cB._costSamples;
+      const tA = cA._transitSamples;
+      const tB = cB._transitSamples;
 
       for (let k = 0; k <= teuCount; k += 1) {
-        const wA = k / teuCount;
-        const wB = (teuCount - k) / teuCount;
+        const qA = k;
+        const qB = teuCount - k;
+        const wA = qA / teuCount;
+        const wB = qB / teuCount;
+
         let sum = 0;
+        let wholeOnTime = 0;
         for (let i = 0; i < n; i += 1) {
           const val = wA * sA[i] + wB * sB[i];
           blended[i] = val;
           sum += val;
+          const worstLegTransit =
+            qA > 0 && qB > 0 ? Math.max(tA[i], tB[i]) : qA > 0 ? tA[i] : tB[i];
+          if (worstLegTransit <= targetSlaDays) wholeOnTime += 1;
         }
+
         const expExact = sum / n;
         const { cvarVal: cvarExact } = computeExactVarCvar(blended, 0.95);
-        const objExact = (1 - lambda) * expExact + lambda * cvarExact;
+        const dro = computeWassersteinDroMetrics(expExact, cvarExact, lambda, eps, [qA, qB]);
+        const wholeShipmentSlaProb = wholeOnTime / n;
+        const blendedCo2e = wA * cA.scope3TonnesCo2e + wB * cB.scope3TonnesCo2e;
 
-        if (!best || objExact < best._objExact - 1e-9) {
-          // Order primary as the higher-weight leg
-          const aIsPrimary = k >= teuCount - k;
+        const buildCandidate = () => {
+          const aIsPrimary = qA >= qB;
           const primary = aIsPrimary ? cA : cB;
           const backup = aIsPrimary ? cB : cA;
-          const primaryTeu = aIsPrimary ? k : teuCount - k;
+          const primaryTeu = aIsPrimary ? qA : qB;
           const backupTeu = teuCount - primaryTeu;
           const primaryWeight = Number((primaryTeu / teuCount).toFixed(4));
           const backupWeight = Number((backupTeu / teuCount).toFixed(4));
-
-          best = {
+          const savingsVsSingle = Math.max(0, Math.round(singleBest._objectiveExact - dro.robustExact));
+          return {
             lane: targetLane,
             primaryCorridorId: primary.corridorId,
             primaryName: primary.name,
@@ -358,29 +411,51 @@ export function solveTomlinDualSourcing(results, lambdaInput = 0.45, teuCountInp
             teuCount,
             primaryWeight,
             backupWeight,
+            wassersteinEpsilonUsdPerTeu: eps,
+            serviceFloorBeta: beta,
+            serviceConstraintSatisfied: wholeShipmentSlaProb >= beta - 1e-12,
+            wholeShipmentSlaProb: Number(wholeShipmentSlaProb.toFixed(4)),
+            blendedScope3TonnesCo2e: Number(blendedCo2e.toFixed(2)),
             blendedExpectedCostUsd: Math.round(expExact),
             blendedCvar95CostUsd: Math.round(cvarExact),
-            blendedObjectiveUsd: Math.round(objExact),
-            objectiveSavingsVsSingleBestUsd: Math.max(0, Math.round(singleBest._objectiveExact - objExact)),
+            worstCaseCvar95Usd: Math.round(dro.worstCaseCvar95Exact),
+            droPremiumUsd: Math.round(dro.robustnessPremiumExact),
+            blendedObjectiveUsd: Math.round(dro.robustExact),
+            objectiveSavingsVsSingleBestUsd: savingsVsSingle,
             cvarSavingsVsSinglePrimaryUsd: Math.max(0, Math.round(singleBest._cvar95Exact - cvarExact)),
-            _objExact: objExact,
+            _objExact: dro.robustExact,
             rationale:
               backupTeu > 0 && primaryTeu > 0
-                ? `Exact integer-TEU Tomlin-inspired mean-CVaR split (${targetLane}): ${primaryTeu}/${teuCount} TEU (${Math.round(primaryWeight * 100)}%) ${primary.name} + ${backupTeu}/${teuCount} TEU (${Math.round(backupWeight * 100)}%) ${backup.name} reduces J(λ) by $${Math.max(0, Math.round(singleBest._objectiveExact - objExact)).toLocaleString()} vs best single corridor.`
-                : `At λ=${lambda.toFixed(2)} (${targetLane}), 100% allocation (${teuCount} TEU) to ${primary.name} is globally optimal across all integer-TEU splits.`,
+                ? `Exact 2-corridor integer-TEU Wasserstein-DRO split (ε=$${eps}/TEU, β=${Math.round(beta * 100)}%): ${primaryTeu}/${teuCount} TEU ${primary.name} + ${backupTeu}/${teuCount} TEU ${backup.name} (Worst-Case CVaR $${Math.round(dro.worstCaseCvar95Exact).toLocaleString()}, Whole-Shipment SLA ${(wholeShipmentSlaProb * 100).toFixed(1)}%).`
+                : `At λ=${lambda.toFixed(2)}, ε=$${eps}/TEU, β=${Math.round(beta * 100)}%, 100% allocation (${teuCount} TEU) to ${primary.name} is optimal (Whole-Shipment SLA ${(wholeShipmentSlaProb * 100).toFixed(1)}%).`,
           };
+        };
+
+        if (!bestUnconstrained || dro.robustExact < bestUnconstrained._objExact - 1e-9) {
+          bestUnconstrained = buildCandidate();
+        }
+        if (wholeShipmentSlaProb >= beta - 1e-12) {
+          if (!bestFeasible || dro.robustExact < bestFeasible._objExact - 1e-9) {
+            bestFeasible = buildCandidate();
+          }
         }
       }
     }
   }
 
-  if (!best) return null;
-  const { _objExact, ...cleanBest } = best;
+  const chosen = bestFeasible || bestUnconstrained;
+  if (!chosen) return null;
+  const { _objExact, ...cleanBest } = chosen;
   return cleanBest;
 }
 
 export function evaluateAllCorridors(profileInput = {}, liveReadings = {}, fxData = BASELINE_FX_RATES, trials = 2000) {
-  const profile = { ...DEFAULT_SHIPMENT_PROFILE, ...profileInput };
+  const profile = {
+    wassersteinEpsilonUsdPerTeu: 0,
+    serviceFloorBeta: 0,
+    ...DEFAULT_SHIPMENT_PROFILE,
+    ...profileInput,
+  };
   const chokepointMap = {};
   for (const cp of CHOKEPOINTS) {
     chokepointMap[cp.id] = assessChokepointRisk(cp, liveReadings[cp.id] || null);
@@ -396,11 +471,18 @@ export function evaluateAllCorridors(profileInput = {}, liveReadings = {}, fxDat
     simulateCorridor(corridor, profile, chokepointMap, fxData, trials, sharedScenarios),
   );
   const withPareto = markParetoFrontier(rawResults);
-  const dualSourcing = solveTomlinDualSourcing(withPareto, profile.riskAversionLambda, profile.teuCount);
+  const dualSourcing = solveTomlinDualSourcing(
+    withPareto,
+    profile.riskAversionLambda,
+    profile.teuCount,
+    profile.wassersteinEpsilonUsdPerTeu,
+    profile.serviceFloorBeta,
+    profile.targetSlaDays,
+  );
 
   const ranked = withPareto
     .sort((a, b) => a._objectiveExact - b._objectiveExact)
-    .map(({ _costSamples, _expectedCostExact, _cvar95Exact, _objectiveExact, ...pub }) => pub);
+    .map(({ _costSamples, _transitSamples, _expectedCostExact, _cvar95Exact, _objectiveExact, ...pub }) => pub);
 
   return {
     profile,
@@ -417,14 +499,16 @@ export function evaluateAllCorridors(profileInput = {}, liveReadings = {}, fxDat
     tomlinDualSourcing: dualSourcing,
     simulationTrials: trials,
     correlationModel: "Fixed-Seed Common Random Numbers (CRN) per Chokepoint",
-    methodology: "Exact Rockafellar-Uryasev (2000) CVaR-95 + Tomlin-Inspired Integer-TEU Mean-CVaR Allocation",
+    methodology:
+      "Exact Rockafellar-Uryasev (2000/2002) CVaR-95 + Mohajerin Esfahani & Kuhn (2018) Wasserstein-1 DRO + Tomlin-Inspired Integer-TEU Allocation with Service Chance Constraint",
   };
 }
 
+// Fixed PO regex: requires explicit separator or digits so "PortGuard" is never falsely flagged
 const EGRESS_PATTERNS = [
   { label: "EMAIL", regex: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi },
   { label: "PHONE", regex: /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}\b/g },
-  { label: "PO_CODE", regex: /\b(?:PO|INV|REF|CONTRACT)[-#:\s]?[A-Z0-9]{4,16}\b/gi },
+  { label: "PO_CODE", regex: /\b(?:PO|INV|REF|CONTRACT)[-#:\s][A-Z0-9-]{3,20}\b/gi },
   { label: "SECRET_KEY", regex: /\b(?:sk-[A-Za-z0-9_-]{12,}|otk_[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,})\b/g },
 ];
 
@@ -537,6 +621,7 @@ export async function issueSignedCharterReceipt(payload, previousReceiptHash = "
 
   const envelope = {
     schema: "portguard-charter-receipt/v1",
+    signatureAlg: "ECDSA-P256-SHA256",
     trustScope: "session-local-integrity-proof",
     previousReceiptHash,
     issuedAt: new Date().toISOString(),
@@ -554,7 +639,6 @@ export async function issueSignedCharterReceipt(payload, previousReceiptHash = "
   return {
     ...envelope,
     contentSha256,
-    signatureAlg: "ECDSA-P256-SHA256",
     signatureBase64: bytesToBase64(new Uint8Array(sigBuf)),
     publicJwk,
   };
@@ -564,7 +648,13 @@ export async function verifyCharterReceipt(receipt) {
   if (!receipt || typeof receipt !== "object") {
     return { valid: false, reason: "Receipt object is missing or malformed." };
   }
-  const { contentSha256, signatureBase64, publicJwk, signatureAlg, ...envelope } = receipt;
+  if (receipt.schema !== "portguard-charter-receipt/v1") {
+    return { valid: false, reason: `Unsupported receipt schema: ${receipt.schema}` };
+  }
+  if (receipt.signatureAlg !== "ECDSA-P256-SHA256") {
+    return { valid: false, reason: `Unsupported or altered signatureAlg: ${receipt.signatureAlg}` };
+  }
+  const { contentSha256, signatureBase64, publicJwk, ...envelope } = receipt;
   if (!contentSha256 || !signatureBase64 || !publicJwk) {
     return { valid: false, reason: "Receipt is missing cryptographic digest, signature, or public key." };
   }
@@ -599,7 +689,8 @@ export async function verifyCharterReceipt(receipt) {
     signatureValid,
     recomputedSha256,
     claimedSha256: contentSha256,
-    signatureAlg: signatureAlg || "ECDSA-P256-SHA256",
+    signatureAlg: receipt.signatureAlg,
+    trustScope: receipt.trustScope || "session-local-integrity-proof",
     reason:
       digestMatch && signatureValid
         ? "Verified: SHA-256 digest and session-local ECDSA P-256 signature match canonical charter envelope."

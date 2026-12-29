@@ -1,5 +1,10 @@
-// PortGuard Desk Page Application & State Controller.
-// Exported as `App` so both manual UI controls and `site-actions.js` share identical business rules.
+// PortGuard Desk v5 — Page Application & State Controller (Codex R2 Audited).
+// Key P0/P1 upgrades:
+// 1. Atomic Charter Proposal (`buildCharterProposal`) shared by dialog, signing, receipt, and UI.
+// 2. Immutable pre-await snapshot + re-validation before commit (zero stale/mutated receipts).
+// 3. Centralized `effectiveReadings()` so Red Sea Crisis Shock persists across currency/profile changes.
+// 4. Mohajerin Esfahani & Kuhn (2018) Wasserstein DRO radius ε + Whole-Shipment SLA floor β controls.
+// 5. Rejects public shipper names that leak private sly_data vault values.
 
 import {
   BASELINE_FX_RATES,
@@ -22,40 +27,65 @@ import {
 import { fetchLiveFxRates, fetchLiveMarineTelemetry } from "./js/telemetry.js";
 import "./js/portguard-badge.js";
 
-class PortGuardPage {
+const CRISIS_SHOCK_OVERRIDES = {
+  bab_el_mandeb: {
+    waveHeightM: 5.2,
+    swellHeightM: 3.8,
+    wavePeriodS: 11.4,
+    source: "crisis_shock_replay",
+  },
+  suez_canal: {
+    waveHeightM: 4.1,
+    swellHeightM: 2.9,
+    wavePeriodS: 9.8,
+    source: "crisis_shock_replay",
+  },
+};
+
+export class PortGuardPage {
   constructor() {
     this.profile = { ...DEFAULT_SHIPMENT_PROFILE };
     this.stateVersion = 1;
     this.liveMarine = { ok: false, source: "published_baseline", readings: {}, fetchedAt: null };
     this.fxData = { ...BASELINE_FX_RATES };
-    this.evaluation = evaluateAllCorridors(this.profile, {}, this.fxData, 2000);
+    this.crisisMode = false;
     this.charters = [];
     this.egressAuditLog = [];
     this._commitQueue = Promise.resolve();
-    this.crisisMode = false;
-    // Private sly_data vault: strictly browser-local, NEVER returned by getPublicState() or sent to peers.
     this.privateSlyVault = {
       poNumber: "PO-HKG-2027-8841",
       supplierName: "Shenzhen Precision Photonics Co.",
       grossMarginPct: "24.5%",
       contactEmail: "ops-director@pacific-meridian.example",
     };
+    this.evaluation = evaluateAllCorridors(this.profile, this.effectiveReadings(), this.fxData, 2000);
     this.selectedCorridorId = this.evaluation.recommendedCorridorId || CORRIDORS[0].id;
     this.mounted = false;
   }
 
   /**
-   * Public read-only state returned to agents and manual UI.
-   * Deliberately excludes privateSlyVault (deny-by-default sly_data).
+   * Centralized effective marine readings so Red Sea Crisis Shock persists across
+   * every profile, currency, lambda, epsilon, and beta update.
    */
+  effectiveReadings() {
+    const base = { ...(this.liveMarine.readings || {}) };
+    if (this.crisisMode) {
+      const now = new Date().toISOString();
+      base.bab_el_mandeb = { ...CRISIS_SHOCK_OVERRIDES.bab_el_mandeb, observedAt: now };
+      base.suez_canal = { ...CRISIS_SHOCK_OVERRIDES.suez_canal, observedAt: now };
+    }
+    return base;
+  }
+
   getPublicState() {
     return {
       siteName: "PortGuard Desk",
       stateVersion: this.stateVersion,
+      crisisMode: this.crisisMode,
       profile: { ...this.profile },
       selectedCorridorId: this.selectedCorridorId,
       telemetryStatus: {
-        marineSource: this.liveMarine.source,
+        marineSource: this.crisisMode ? "crisis_shock_replay" : this.liveMarine.source,
         marineFetchedAt: this.liveMarine.fetchedAt,
         fxSource: this.fxData.source,
         fxDate: this.fxData.date,
@@ -74,17 +104,11 @@ class PortGuardPage {
     };
   }
 
-  /**
-   * Read-only corridor comparison without mutating page state.
-   */
   compareCorridors(overrides = {}) {
     const merged = { ...this.profile, ...overrides };
-    return evaluateAllCorridors(merged, this.liveMarine.readings, this.fxData, 2000);
+    return evaluateAllCorridors(merged, this.effectiveReadings(), this.fxData, 2000);
   }
 
-  /**
-   * Validate and update shipment profile, increment optimistic stateVersion, and re-run OR solver.
-   */
   updateProfile(patch = {}) {
     const next = { ...this.profile };
     if (patch.laneFilter !== undefined) {
@@ -135,6 +159,20 @@ class PortGuardPage {
       }
       next.riskAversionLambda = Number(v.toFixed(2));
     }
+    if (patch.wassersteinEpsilonUsdPerTeu !== undefined) {
+      const v = Number(patch.wassersteinEpsilonUsdPerTeu);
+      if (!Number.isFinite(v) || v < 0 || v > 500) {
+        return { ok: false, field: "wassersteinEpsilonUsdPerTeu", reason: "wassersteinEpsilonUsdPerTeu must be between 0 and 500." };
+      }
+      next.wassersteinEpsilonUsdPerTeu = v;
+    }
+    if (patch.serviceFloorBeta !== undefined) {
+      const v = Number(patch.serviceFloorBeta);
+      if (!Number.isFinite(v) || v < 0 || v > 1) {
+        return { ok: false, field: "serviceFloorBeta", reason: "serviceFloorBeta must be between 0 and 1." };
+      }
+      next.serviceFloorBeta = Number(v.toFixed(2));
+    }
     if (patch.reportingCurrency !== undefined) {
       if (!SUPPORTED_CURRENCIES.includes(patch.reportingCurrency)) {
         return { ok: false, field: "reportingCurrency", reason: `Unsupported currency: ${patch.reportingCurrency}` };
@@ -144,7 +182,7 @@ class PortGuardPage {
 
     this.profile = next;
     this.stateVersion += 1;
-    this.evaluation = evaluateAllCorridors(this.profile, this.liveMarine.readings, this.fxData, 2000);
+    this.evaluation = evaluateAllCorridors(this.profile, this.effectiveReadings(), this.fxData, 2000);
     if (!this.evaluation.corridors.some((c) => c.corridorId === this.selectedCorridorId)) {
       this.selectedCorridorId = this.evaluation.recommendedCorridorId || CORRIDORS[0].id;
     }
@@ -160,12 +198,22 @@ class PortGuardPage {
   }
 
   /**
-   * Read-only pre-check for locking an irreversible routing charter (used by both site.js dialog and execute).
+   * Single source of truth for Charter Proposals: used identically by confirmation dialog,
+   * cryptographic signing, receipt card, and agent receipt response.
    */
-  checkLockRoutingCharter(args = {}) {
+  buildCharterProposal(args = {}) {
     const shipperName = String(args.shipperName || "").trim();
     if (shipperName.length < 2 || shipperName.length > 80) {
       return { ok: false, field: "shipperName", reason: "Shipper organization name must be 2 to 80 characters." };
+    }
+    // Prevent leaking private sly_data vault values into public plaintext charter headers
+    const leakCheck = scrubOutboundRequest(shipperName, this.privateSlyVault);
+    if (leakCheck.wasRedacted) {
+      return {
+        ok: false,
+        field: "shipperName",
+        reason: `Shipper name contains protected private sly_data (${leakCheck.blocked.map((b) => b.type).join(", ")}). Use a public legal entity name.`,
+      };
     }
     if (Number(args.expectedVersion) !== this.stateVersion) {
       return {
@@ -182,58 +230,105 @@ class PortGuardPage {
         reason: `Corridor "${args.corridorId}" is not in the current evaluated corridor set.`,
       };
     }
-    return { ok: true, corridor, shipperName };
+
+    const useSplit = Boolean(args.useTomlinSplit);
+    const split = this.evaluation.tomlinDualSourcing;
+    if (useSplit && (!split || split.lane !== corridor.lane)) {
+      return {
+        ok: false,
+        field: "useTomlinSplit",
+        reason: `Dual-corridor split is unavailable for single-corridor lane "${corridor.lane}". Uncheck dual-sourcing or switch to East Asia -> Northern Europe.`,
+      };
+    }
+
+    const allocationLegs = useSplit
+      ? [
+          { corridorId: split.primaryCorridorId, name: split.primaryName, teu: split.primaryTeu },
+          ...(split.backupTeu > 0 ? [{ corridorId: split.backupCorridorId, name: split.backupName, teu: split.backupTeu }] : []),
+        ]
+      : [{ corridorId: corridor.corridorId, name: corridor.name, teu: this.profile.teuCount }];
+
+    return {
+      ok: true,
+      snapshotVersion: this.stateVersion,
+      shipperName,
+      lane: corridor.lane,
+      useTomlinSplit: useSplit,
+      allocationLegs,
+      allocationSummary: allocationLegs.map((l) => `${l.teu} TEU ${l.name}`).join(" + "),
+      expectedCostUsd: useSplit ? split.blendedExpectedCostUsd : corridor.expectedCostUsd,
+      cvar95CostUsd: useSplit ? split.blendedCvar95CostUsd : corridor.cvar95CostUsd,
+      worstCaseCvar95Usd: useSplit ? split.worstCaseCvar95Usd : corridor.worstCaseCvar95Usd,
+      wholeShipmentSlaProb: useSplit ? split.wholeShipmentSlaProb : corridor.onTimeSlaProb,
+      scope3TonnesCo2e: useSplit ? split.blendedScope3TonnesCo2e : corridor.scope3TonnesCo2e,
+      profileSnapshot: { ...this.profile },
+      crisisMode: this.crisisMode,
+      marineSource: this.crisisMode ? "crisis_shock_replay" : this.liveMarine.source,
+      fxSource: this.fxData.source,
+      vaultSnapshot: { ...this.privateSlyVault },
+    };
+  }
+
+  checkLockRoutingCharter(args = {}) {
+    return this.buildCharterProposal(args);
   }
 
   /**
-   * Irreversibly commit a routing charter (serialized via _commitQueue to prevent concurrent
-   * optimistic-lock races) with salted sly_data SHA-256 commitment and same-lane Tomlin split.
+   * Atomically commit a routing charter: captures an immutable snapshot BEFORE the first await,
+   * signs asynchronously, then re-validates stateVersion BEFORE publishing so mid-signing
+   * profile mutations cleanly abort instead of publishing an inconsistent receipt.
    */
   async lockRoutingCharter(args = {}) {
     const run = async () => {
-      const check = this.checkLockRoutingCharter(args);
-      if (!check.ok) {
-        return check;
+      const proposal = this.buildCharterProposal(args);
+      if (!proposal.ok) {
+        return proposal;
       }
-      const { corridor, shipperName } = check;
+
       const prevHash = this.charters[0]?.contentSha256 || "GENESIS";
       const charterId = `PGC-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${String(this.charters.length + 1).padStart(3, "0")}`;
 
-      // True salted SHA-256 commitment of private sly_data (128-bit random per-charter salt)
       const slyCommitmentSaltHex = randomSaltHex(16);
       const slyCommitment = await sha256Hex(
-        `${slyCommitmentSaltHex}:${canonicalJson(this.privateSlyVault)}`,
+        `${slyCommitmentSaltHex}:${canonicalJson(proposal.vaultSnapshot)}`,
       );
-
-      // Only attach Tomlin split if it matches the committed corridor's trade lane!
-      const matchingSplit =
-        args.useTomlinSplit && this.evaluation.tomlinDualSourcing?.lane === corridor.lane
-          ? this.evaluation.tomlinDualSourcing
-          : null;
 
       const payload = {
         charterId,
-        shipperName,
-        corridorId: corridor.corridorId,
-        corridorName: corridor.name,
-        lane: corridor.lane,
-        teuCount: this.profile.teuCount,
-        targetSlaDays: this.profile.targetSlaDays,
-        riskAversionLambda: this.profile.riskAversionLambda,
-        expectedCostUsd: corridor.expectedCostUsd,
-        cvar95CostUsd: corridor.cvar95CostUsd,
-        onTimeSlaProb: corridor.onTimeSlaProb,
-        scope3TonnesCo2e: corridor.scope3TonnesCo2e,
-        useTomlinSplit: Boolean(matchingSplit),
-        tomlinDualSourcing: matchingSplit,
-        marineSource: this.liveMarine.source,
-        fxSource: this.fxData.source,
+        shipperName: proposal.shipperName,
+        lane: proposal.lane,
+        allocationSummary: proposal.allocationSummary,
+        allocationLegs: proposal.allocationLegs,
+        useTomlinSplit: proposal.useTomlinSplit,
+        teuCount: proposal.profileSnapshot.teuCount,
+        targetSlaDays: proposal.profileSnapshot.targetSlaDays,
+        riskAversionLambda: proposal.profileSnapshot.riskAversionLambda,
+        wassersteinEpsilonUsdPerTeu: proposal.profileSnapshot.wassersteinEpsilonUsdPerTeu,
+        serviceFloorBeta: proposal.profileSnapshot.serviceFloorBeta,
+        expectedCostUsd: proposal.expectedCostUsd,
+        cvar95CostUsd: proposal.cvar95CostUsd,
+        worstCaseCvar95Usd: proposal.worstCaseCvar95Usd,
+        wholeShipmentSlaProb: proposal.wholeShipmentSlaProb,
+        scope3TonnesCo2e: proposal.scope3TonnesCo2e,
+        crisisMode: proposal.crisisMode,
+        marineSource: proposal.marineSource,
+        fxSource: proposal.fxSource,
         slyCommitmentSaltHex,
         privateSlyCommitmentSha256: slyCommitment,
-        stateVersionAtCommit: this.stateVersion,
+        stateVersionAtCommit: proposal.snapshotVersion,
       };
 
       const receipt = await issueSignedCharterReceipt(payload, prevHash);
+
+      // Atomic re-check after async crypto: abort if state mutated during signing!
+      if (this.stateVersion !== proposal.snapshotVersion) {
+        return {
+          ok: false,
+          field: "expectedVersion",
+          reason: `Aborted commit: workbench state changed from v${proposal.snapshotVersion} to v${this.stateVersion} during signing.`,
+        };
+      }
+
       this.charters.unshift(receipt);
       this.stateVersion += 1;
       this.render();
@@ -245,9 +340,10 @@ class PortGuardPage {
         contentSha256: receipt.contentSha256,
         signatureAlg: receipt.signatureAlg,
         previousReceiptHash: receipt.previousReceiptHash,
-        corridorName: corridor.name,
-        expectedCostUsd: corridor.expectedCostUsd,
-        cvar95CostUsd: corridor.cvar95CostUsd,
+        allocationSummary: proposal.allocationSummary,
+        expectedCostUsd: proposal.expectedCostUsd,
+        cvar95CostUsd: proposal.cvar95CostUsd,
+        worstCaseCvar95Usd: proposal.worstCaseCvar95Usd,
       };
     };
 
@@ -270,26 +366,16 @@ class PortGuardPage {
       return { ok: false, valid: false, reason: `Charter "${charterId}" not found in local receipt vault.` };
     }
     const result = await verifyCharterReceipt(target);
-    return {
-      ok: true,
-      charterId: target.payload.charterId,
-      ...result,
-    };
+    return { ok: true, charterId: target.payload.charterId, ...result };
   }
 
-  /**
-   * Live demonstration of 1-byte tamper detection on the latest receipt.
-   */
   async simulateOneByteTamper() {
     if (this.charters.length === 0) return null;
     const tampered = structuredClone(this.charters[0]);
-    tampered.payload.expectedCostUsd += 1; // 1-dollar tamper
+    tampered.payload.expectedCostUsd += 1;
     return await verifyCharterReceipt(tampered);
   }
 
-  /**
-   * Test the deny-by-default sly_data Egress Firewall.
-   */
   testEgressScrub(sampleText) {
     const res = scrubOutboundRequest(sampleText, this.privateSlyVault);
     this.egressAuditLog.unshift({
@@ -305,24 +391,7 @@ class PortGuardPage {
   toggleRedSeaCrisis() {
     this.crisisMode = !this.crisisMode;
     this.stateVersion += 1;
-    const readings = { ...this.liveMarine.readings };
-    if (this.crisisMode) {
-      readings.bab_el_mandeb = {
-        waveHeightM: 5.2,
-        swellHeightM: 3.8,
-        wavePeriodS: 11.4,
-        source: "crisis_shock_replay",
-        observedAt: new Date().toISOString(),
-      };
-      readings.suez_canal = {
-        waveHeightM: 4.1,
-        swellHeightM: 2.9,
-        wavePeriodS: 9.8,
-        source: "crisis_shock_replay",
-        observedAt: new Date().toISOString(),
-      };
-    }
-    this.evaluation = evaluateAllCorridors(this.profile, readings, this.fxData, 2000);
+    this.evaluation = evaluateAllCorridors(this.profile, this.effectiveReadings(), this.fxData, 2000);
     this.render();
     return { crisisMode: this.crisisMode, evaluation: this.evaluation };
   }
@@ -335,7 +404,7 @@ class PortGuardPage {
     this.liveMarine = marine;
     this.fxData = fx;
     this.stateVersion += 1;
-    this.evaluation = evaluateAllCorridors(this.profile, this.liveMarine.readings, this.fxData, 2000);
+    this.evaluation = evaluateAllCorridors(this.profile, this.effectiveReadings(), this.fxData, 2000);
     this.render();
   }
 
@@ -344,7 +413,6 @@ class PortGuardPage {
     this.mounted = true;
     this.bindControls();
     this.render();
-    // Kick off live Open-Meteo Marine + ECB Frankfurter FX refresh immediately
     this.refreshTelemetry();
   }
 
@@ -359,12 +427,24 @@ class PortGuardPage {
         targetSlaDays: Number(byId("input-sla")?.value),
         stockoutPenaltyUsdPerTeuDay: Number(byId("input-penalty")?.value),
         riskAversionLambda: Number(byId("input-lambda")?.value),
+        wassersteinEpsilonUsdPerTeu: Number(byId("input-epsilon")?.value),
+        serviceFloorBeta: Number(byId("input-beta")?.value),
         reportingCurrency: byId("input-currency")?.value,
       };
       this.updateProfile(patch);
     };
 
-    ["input-lane", "input-teu", "input-cargo-val", "input-sla", "input-penalty", "input-lambda", "input-currency"].forEach((id) => {
+    [
+      "input-lane",
+      "input-teu",
+      "input-cargo-val",
+      "input-sla",
+      "input-penalty",
+      "input-lambda",
+      "input-epsilon",
+      "input-beta",
+      "input-currency",
+    ].forEach((id) => {
       byId(id)?.addEventListener("change", syncFromInputs);
       if (id === "input-lambda") {
         byId(id)?.addEventListener("input", () => {
@@ -373,6 +453,11 @@ class PortGuardPage {
           syncFromInputs();
         });
       }
+    });
+
+    byId("charter-corridor")?.addEventListener("change", () => {
+      const v = byId("charter-corridor")?.value;
+      if (v) this.selectedCorridorId = v;
     });
 
     byId("btn-crisis-toggle")?.addEventListener("click", () => {
@@ -390,7 +475,6 @@ class PortGuardPage {
       if (btn) btn.textContent = "Refresh Live Marine & FX";
     });
 
-    // Private sly_data vault sync
     const syncVault = () => {
       this.privateSlyVault = {
         poNumber: byId("sly-po")?.value || "",
@@ -398,6 +482,7 @@ class PortGuardPage {
         grossMarginPct: byId("sly-margin")?.value || "",
         contactEmail: byId("sly-email")?.value || "",
       };
+      this.stateVersion += 1;
     };
     ["sly-po", "sly-supplier", "sly-margin", "sly-email"].forEach((id) => {
       byId(id)?.addEventListener("input", syncVault);
@@ -430,7 +515,7 @@ class PortGuardPage {
       });
       if (statusEl) {
         statusEl.textContent = res.ok
-          ? `Committed ${res.charterId} (ECDSA P-256 signed, SHA-256 ${res.contentSha256.slice(0, 14)}...)`
+          ? `Committed ${res.charterId}: ${res.allocationSummary} (Worst-Case CVaR $${res.worstCaseCvar95Usd.toLocaleString()}, SHA-256 ${res.contentSha256.slice(0, 14)}...)`
           : `Refused: ${res.reason}`;
       }
     });
@@ -487,7 +572,6 @@ class PortGuardPage {
     if (typeof document === "undefined") return;
     const byId = (id) => document.getElementById(id);
 
-    // Sync controls
     const setVal = (id, val) => {
       const el = byId(id);
       if (el && String(el.value) !== String(val)) el.value = String(val);
@@ -498,18 +582,20 @@ class PortGuardPage {
     setVal("input-sla", this.profile.targetSlaDays);
     setVal("input-penalty", this.profile.stockoutPenaltyUsdPerTeuDay);
     setVal("input-lambda", this.profile.riskAversionLambda);
+    setVal("input-epsilon", this.profile.wassersteinEpsilonUsdPerTeu);
+    setVal("input-beta", this.profile.serviceFloorBeta);
     setVal("input-currency", this.profile.reportingCurrency);
     const lamEl = byId("lambda-value");
     if (lamEl) lamEl.textContent = Number(this.profile.riskAversionLambda).toFixed(2);
 
-    // Telemetry header pills
     const marinePill = byId("pill-marine");
     if (marinePill) {
-      marinePill.textContent =
-        this.liveMarine.source === "live_open_meteo_marine"
+      marinePill.textContent = this.crisisMode
+        ? "Marine Telemetry: RED SEA CRISIS SHOCK"
+        : this.liveMarine.source === "live_open_meteo_marine"
           ? "Marine Telemetry: LIVE Open-Meteo"
           : "Marine Telemetry: Published Baseline";
-      marinePill.dataset.live = this.liveMarine.source === "live_open_meteo_marine" ? "true" : "false";
+      marinePill.dataset.live = !this.crisisMode && this.liveMarine.source === "live_open_meteo_marine" ? "true" : "false";
     }
     const fxPill = byId("pill-fx");
     if (fxPill) {
@@ -522,7 +608,6 @@ class PortGuardPage {
     const verEl = byId("pill-version");
     if (verEl) verEl.textContent = `State v${this.stateVersion}`;
 
-    // Render chokepoint cards
     const cpGrid = byId("chokepoint-grid");
     if (cpGrid) {
       cpGrid.innerHTML = this.evaluation.chokepoints
@@ -530,7 +615,7 @@ class PortGuardPage {
           (cp) => `
           <div class="cp-card tier-${cp.tier.toLowerCase()}">
             <div class="cp-top">
-              <span class="cp-name">${cp.name}</span>
+              <span class="cp-name">${escapeHtml(cp.name)}</span>
               <span class="cp-tier">${cp.tier} · ${cp.riskScore}</span>
             </div>
             <div class="cp-metrics">
@@ -543,14 +628,12 @@ class PortGuardPage {
         .join("");
     }
 
-    // Render Route SVG Map, Pareto SVG & Tomlin split
     this.renderRouteMapSvg();
     this.renderParetoSvg();
     this.renderTomlinBox();
     this.renderCorridorTable();
     this.renderCharterDropdownAndVault();
 
-    // Update community Web Component preview
     const badge = byId("live-badge-preview");
     if (badge) {
       badge.setAttribute("corridor", this.evaluation.recommendedCorridorId || "asia-eu-suez");
@@ -566,7 +649,7 @@ class PortGuardPage {
       if (this.crisisMode) {
         const t = this.evaluation.tomlinDualSourcing;
         banner.hidden = false;
-        banner.textContent = `RED SEA CRISIS SHOCK ACTIVE (Bab el-Mandeb 5.2m / Suez 4.1m): Optimal allocation automatically shifts to ${t ? `${t.primaryTeu}/${t.teuCount} TEU ${t.primaryName} + ${t.backupTeu}/${t.teuCount} TEU ${t.backupName}` : this.evaluation.corridors[0]?.name} (Blended CVaR-95: $${t ? t.blendedCvar95CostUsd.toLocaleString() : this.evaluation.corridors[0]?.cvar95CostUsd.toLocaleString()}).`;
+        banner.textContent = `RED SEA CRISIS SHOCK ACTIVE (Bab el-Mandeb 5.2m / Suez 4.1m): Wasserstein-DRO (ε=$${this.profile.wassersteinEpsilonUsdPerTeu}/TEU, β=${Math.round(this.profile.serviceFloorBeta * 100)}%) optimal plan -> ${t ? `${t.primaryTeu} TEU ${t.primaryName}${t.backupTeu > 0 ? ` + ${t.backupTeu} TEU ${t.backupName}` : ""} (Worst-Case CVaR $${t.worstCaseCvar95Usd.toLocaleString()}, Whole-Shipment SLA ${(t.wholeShipmentSlaProb * 100).toFixed(1)}%)` : this.evaluation.corridors[0]?.name}.`;
       } else {
         banner.hidden = true;
       }
@@ -579,23 +662,17 @@ class PortGuardPage {
     };
     svg.innerHTML = `
       <rect x="0" y="0" width="540" height="165" fill="#080e1a" rx="10" />
-      <!-- Stylized Eurasia / Africa coastline silhouettes -->
       <path d="M40,24 L155,22 L210,48 L245,44 L365,32 L495,52 L485,82 L415,86 L360,96 L310,72 L245,74 L218,92 L175,88 L155,65 L95,62 Z" fill="#13223b" stroke="#263653" />
       <path d="M125,74 L205,74 L240,104 L215,152 L175,154 L145,118 Z" fill="#13223b" stroke="#263653" />
-      <!-- Sea-Air Dubai Corridor -->
       <path d="M445,76 Q360,44 275,66 Q180,32 115,36" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="4 3" />
-      <!-- Suez Direct Corridor -->
       <path d="M445,76 Q385,105 335,100 Q268,94 235,88 Q210,74 185,54 Q145,42 115,36" fill="none" stroke="${this.crisisMode ? "#ef4444" : "#38bdf8"}" stroke-width="2.5" />
-      <!-- Cape of Good Hope Corridor -->
       <path d="M445,76 Q375,125 275,148 Q195,160 140,140 Q108,95 115,36" fill="none" stroke="#f59e0b" stroke-width="2.2" />
-      <!-- Chokepoint Nodes -->
       <circle cx="445" cy="76" r="5" fill="${colorOf("taiwan_strait")}" /><text x="452" y="79" fill="#e2e8f0" font-size="9.5">HKG / Taiwan St.</text>
       <circle cx="382" cy="100" r="5" fill="${colorOf("malacca_strait")}" /><text x="389" y="112" fill="#94a3b8" font-size="9">Malacca</text>
       <circle cx="242" cy="89" r="${this.crisisMode ? 7.5 : 5.5}" fill="${colorOf("bab_el_mandeb")}" stroke="#fff" stroke-width="1" /><text x="249" y="96" fill="#fde68a" font-size="9.5" font-weight="700">Bab el-Mandeb</text>
       <circle cx="212" cy="70" r="5" fill="${colorOf("suez_canal")}" /><text x="219" y="69" fill="#e2e8f0" font-size="9">Suez</text>
       <circle cx="185" cy="152" r="5" fill="${colorOf("cape_good_hope")}" /><text x="193" y="156" fill="#e2e8f0" font-size="9">Cape of Good Hope</text>
       <circle cx="115" cy="36" r="5" fill="#38bdf8" /><text x="58" y="39" fill="#e2e8f0" font-size="9.5" font-weight="700">Rotterdam</text>
-      <!-- Legend -->
       <text x="14" y="155" fill="#94a3b8" font-size="9">Lines: Cyan/Red=Suez · Amber=Cape · Dashed Green=Sea-Air DXB</text>
     `;
   }
@@ -613,37 +690,36 @@ class PortGuardPage {
     const H = 260;
     const pad = { top: 24, right: 28, bottom: 42, left: 66 };
     const xs = rows.map((r) => r.expectedCostUsd);
-    const ys = rows.map((r) => r.cvar95CostUsd);
-    const minX = Math.min(...xs) * 0.9;
-    const maxX = Math.max(...xs) * 1.08 + 1;
-    const minY = Math.min(...ys) * 0.9;
-    const maxY = Math.max(...ys) * 1.08 + 1;
+    const ys = rows.map((r) => r.worstCaseCvar95Usd);
+    const tomlin = this.evaluation.tomlinDualSourcing;
+    if (tomlin) {
+      xs.push(tomlin.blendedExpectedCostUsd);
+      ys.push(tomlin.worstCaseCvar95Usd);
+    }
+    const minX = Math.min(...xs) * 0.92;
+    const maxX = Math.max(...xs) * 1.06 + 1;
+    const minY = Math.min(...ys) * 0.92;
+    const maxY = Math.max(...ys) * 1.06 + 1;
 
     const sx = (v) => pad.left + ((v - minX) / (maxX - minX)) * (W - pad.left - pad.right);
     const sy = (v) => H - pad.bottom - ((v - minY) / (maxY - minY)) * (H - pad.top - pad.bottom);
 
-    const paretoPts = rows
-      .filter((r) => r.isParetoOptimal)
-      .sort((a, b) => a.expectedCostUsd - b.expectedCostUsd);
-    const polyLine = paretoPts.map((r) => `${sx(r.expectedCostUsd).toFixed(1)},${sy(r.cvar95CostUsd).toFixed(1)}`).join(" ");
-
-    const tomlin = this.evaluation.tomlinDualSourcing;
     const tomlinDot =
-      tomlin && tomlin.primaryWeight > 0 && tomlin.backupWeight > 0
-        ? `<circle cx="${sx(tomlin.blendedExpectedCostUsd).toFixed(1)}" cy="${sy(tomlin.blendedCvar95CostUsd).toFixed(1)}" r="7" fill="#10b981" stroke="#ecfdf5" stroke-width="2" />
-           <text x="${sx(tomlin.blendedExpectedCostUsd) + 10}" y="${sy(tomlin.blendedCvar95CostUsd) + 4}" fill="#6ee7b7" font-size="11" font-weight="700">Tomlin Split</text>`
+      tomlin
+        ? `<circle cx="${sx(tomlin.blendedExpectedCostUsd).toFixed(1)}" cy="${sy(tomlin.worstCaseCvar95Usd).toFixed(1)}" r="7" fill="#10b981" stroke="#ecfdf5" stroke-width="2" />
+           <text x="${sx(tomlin.blendedExpectedCostUsd) + 10}" y="${sy(tomlin.worstCaseCvar95Usd) + 4}" fill="#6ee7b7" font-size="10.5" font-weight="700">DRO Split ($${Math.round(tomlin.worstCaseCvar95Usd / 1000)}k)</text>`
         : "";
 
     const dots = rows
       .map((r, idx) => {
         const cx = sx(r.expectedCostUsd).toFixed(1);
-        const cy = sy(r.cvar95CostUsd).toFixed(1);
+        const cy = sy(r.worstCaseCvar95Usd).toFixed(1);
         const fill = idx === 0 ? "#f59e0b" : r.isParetoOptimal ? "#38bdf8" : "#64748b";
-        const shortLabel = r.corridorId.replace("asia-", "");
+        const shortLabel = `${r.corridorId.replace("asia-", "")} ($${Math.round(r.worstCaseCvar95Usd / 1000)}k)`;
         return `
           <g>
-            <circle cx="${cx}" cy="${cy}" r="${idx === 0 ? 7 : 5.5}" fill="${fill}" stroke="#0f172a" stroke-width="1.5" />
-            <text x="${Number(cx) + 8}" y="${Number(cy) - 6}" fill="#e2e8f0" font-size="10.5">${shortLabel}</text>
+            <circle cx="${cx}" cy="${cy}" r="${idx === 0 ? 6.5 : 5}" fill="${fill}" stroke="#0f172a" stroke-width="1.5" />
+            <text x="${Number(cx) + 8}" y="${Number(cy) - 6}" fill="#e2e8f0" font-size="10">${shortLabel}</text>
           </g>`;
       })
       .join("");
@@ -652,11 +728,10 @@ class PortGuardPage {
       <rect x="0" y="0" width="${W}" height="${H}" fill="#0b1220" rx="10" />
       <line x1="${pad.left}" y1="${H - pad.bottom}" x2="${W - pad.right}" y2="${H - pad.bottom}" stroke="#334155" />
       <line x1="${pad.left}" y1="${pad.top}" x2="${pad.left}" y2="${H - pad.bottom}" stroke="#334155" />
-      ${paretoPts.length > 1 ? `<polyline fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 4" points="${polyLine}" />` : ""}
       ${dots}
       ${tomlinDot}
-      <text x="${W / 2}" y="${H - 10}" text-anchor="middle" fill="#94a3b8" font-size="11">Expected Landed Cost E[Cost] (USD) -> Lower is Better</text>
-      <text x="16" y="${H / 2}" text-anchor="middle" fill="#94a3b8" font-size="11" transform="rotate(-90 16 ${H / 2})">Tail Risk CVaR 95% (USD)</text>
+      <text x="${W / 2}" y="${H - 10}" text-anchor="middle" fill="#94a3b8" font-size="11">Expected Landed Cost E[Cost] (USD)</text>
+      <text x="16" y="${H / 2}" text-anchor="middle" fill="#94a3b8" font-size="11" transform="rotate(-90 16 ${H / 2})">Wasserstein Worst-Case CVaR 95% (USD)</text>
     `;
   }
 
@@ -665,25 +740,26 @@ class PortGuardPage {
     if (!box) return;
     const t = this.evaluation.tomlinDualSourcing;
     if (!t) {
-      box.innerHTML = "<p>Select 'All Lanes' or a lane with 2+ corridors to compute the Tomlin (2006) dual-sourcing split.</p>";
+      box.innerHTML = "<p>Select East Asia -> Northern Europe or All Lanes to compute the Wasserstein-DRO 2-corridor allocation.</p>";
       return;
     }
     const pPct = Math.round(t.primaryWeight * 100);
     const bPct = Math.round(t.backupWeight * 100);
     box.innerHTML = `
       <div class="tomlin-header">
-        <strong>Tomlin (2006) Optimal Dual-Sourcing Split</strong>
-        <span class="tomlin-save">CVaR-95 Savings: $${Math.max(0, t.cvarSavingsVsSinglePrimaryUsd).toLocaleString()}</span>
+        <strong>Wasserstein-DRO Integer-TEU Allocation (Mohajerin Esfahani &amp; Kuhn 2018)</strong>
+        <span class="tomlin-save">DRO Objective Savings: $${t.objectiveSavingsVsSingleBestUsd.toLocaleString()}</span>
       </div>
       <div class="split-bar" aria-label="Optimal corridor allocation bar">
-        <div class="split-primary" style="width:${pPct}%">${pPct > 12 ? `${pPct}% Primary` : ""}</div>
-        <div class="split-backup" style="width:${bPct}%">${bPct > 12 ? `${bPct}% Hedge` : ""}</div>
+        <div class="split-primary" style="width:${pPct}%">${pPct > 12 ? `${t.primaryTeu} TEU (${pPct}%)` : ""}</div>
+        <div class="split-backup" style="width:${bPct}%">${bPct > 12 ? `${t.backupTeu} TEU (${bPct}%)` : ""}</div>
       </div>
-      <p class="tomlin-desc">${t.rationale}</p>
+      <p class="tomlin-desc">${escapeHtml(t.rationale)}</p>
       <div class="tomlin-stats">
-        <span>Blended E[Cost]: <strong>$${t.blendedExpectedCostUsd.toLocaleString()}</strong></span>
-        <span>Blended CVaR-95: <strong>$${t.blendedCvar95CostUsd.toLocaleString()}</strong></span>
-        <span>Objective J(λ): <strong>$${t.blendedObjectiveUsd.toLocaleString()}</strong></span>
+        <span>Nominal CVaR-95: <strong>$${t.blendedCvar95CostUsd.toLocaleString()}</strong></span>
+        <span>Worst-Case CVaR-95: <strong>$${t.worstCaseCvar95Usd.toLocaleString()}</strong></span>
+        <span>Whole-Shipment SLA: <strong>${(t.wholeShipmentSlaProb * 100).toFixed(1)}%</strong></span>
+        <span>Blended CO₂e: <strong>${t.blendedScope3TonnesCo2e} t</strong></span>
       </div>
     `;
   }
@@ -694,20 +770,20 @@ class PortGuardPage {
     tbody.innerHTML = this.evaluation.corridors
       .map((c, idx) => {
         const badge = idx === 0
-          ? `<span class="tag tag-best">TOP J(λ)</span>`
+          ? `<span class="tag tag-best">TOP DRO</span>`
           : c.isParetoOptimal
             ? `<span class="tag tag-pareto">PARETO</span>`
             : `<span class="tag tag-dom">DOMINATED</span>`;
         return `
           <tr>
             <td>
-              <div class="cell-title">${c.name} ${badge}</div>
-              <div class="cell-sub">${c.originPort} -> ${c.destinationPort} · ${c.mode}</div>
+              <div class="cell-title">${escapeHtml(c.name)} ${badge}</div>
+              <div class="cell-sub">${escapeHtml(c.originPort)} -> ${escapeHtml(c.destinationPort)} · ${escapeHtml(c.mode)}</div>
             </td>
             <td class="num">${c.expectedTransitDays}d <span class="sub-num">(P95 ${c.p95TransitDays}d)</span></td>
             <td class="num">${Math.round(c.onTimeSlaProb * 100)}%</td>
             <td class="num">$${c.expectedCostUsd.toLocaleString()}${c.reportingCurrency !== "USD" ? `<div class="sub-num">${c.expectedCostLocal.toLocaleString()} ${escapeHtml(c.reportingCurrency)}</div>` : ""}</td>
-            <td class="num cvar">$${c.cvar95CostUsd.toLocaleString()}${c.reportingCurrency !== "USD" ? `<div class="sub-num">${c.cvar95CostLocal.toLocaleString()} ${escapeHtml(c.reportingCurrency)}</div>` : ""}</td>
+            <td class="num cvar">$${c.cvar95CostUsd.toLocaleString()}<div class="sub-num">DRO $${c.worstCaseCvar95Usd.toLocaleString()}</div></td>
             <td class="num">${c.scope3TonnesCo2e} t</td>
           </tr>`;
       })
@@ -719,7 +795,7 @@ class PortGuardPage {
     if (sel) {
       const current = sel.value || this.selectedCorridorId;
       sel.innerHTML = this.evaluation.corridors
-        .map((c) => `<option value="${c.corridorId}" ${c.corridorId === current ? "selected" : ""}>${c.name} (J=$${c.riskAdjustedObjectiveUsd.toLocaleString()})</option>`)
+        .map((c) => `<option value="${c.corridorId}" ${c.corridorId === current ? "selected" : ""}>${escapeHtml(c.name)} (DRO J=$${c.riskAdjustedObjectiveUsd.toLocaleString()})</option>`)
         .join("");
     }
     const list = document.getElementById("receipt-list");
@@ -732,14 +808,14 @@ class PortGuardPage {
             (r) => `
             <div class="receipt-card">
               <div class="receipt-head">
-                <strong>${escapeHtml(r.payload.charterId)}</strong> · ${escapeHtml(r.payload.corridorName)}
+                <strong>${escapeHtml(r.payload.charterId)}</strong> · ${escapeHtml(r.payload.allocationSummary || r.payload.corridorName)}
                 <span class="tag tag-pareto">${escapeHtml(r.signatureAlg)}</span>
               </div>
               <div class="receipt-meta">
-                Shipper: ${escapeHtml(r.payload.shipperName)} · ${escapeHtml(r.payload.teuCount)} TEU · E[Cost] $${Number(r.payload.expectedCostUsd).toLocaleString()} · CVaR-95 $${Number(r.payload.cvar95CostUsd).toLocaleString()}
+                Shipper: ${escapeHtml(r.payload.shipperName)} · ${escapeHtml(r.payload.teuCount)} TEU · E[Cost] $${Number(r.payload.expectedCostUsd).toLocaleString()} · Worst-Case CVaR $${Number(r.payload.worstCaseCvar95Usd || r.payload.cvar95CostUsd).toLocaleString()} · Whole-SLA ${((r.payload.wholeShipmentSlaProb ?? 0) * 100).toFixed(1)}%
               </div>
               <div class="receipt-hash">SHA-256: <code>${escapeHtml(r.contentSha256)}</code></div>
-              <div class="receipt-hash">Prev Chain: <code>${escapeHtml(r.previousReceiptHash.slice(0, 24))}...</code> · sly_data commitment: <code>${escapeHtml(r.payload.privateSlyCommitmentSha256.slice(0, 16))}...</code></div>
+              <div class="receipt-hash">Prev Chain: <code>${escapeHtml(r.previousReceiptHash.slice(0, 24))}...</code> · Salted sly_data: <code>${escapeHtml(r.payload.privateSlyCommitmentSha256.slice(0, 16))}...</code></div>
             </div>`,
           )
           .join("");

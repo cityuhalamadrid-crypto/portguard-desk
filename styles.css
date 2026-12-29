@@ -165,6 +165,7 @@ th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-
 .verify-banner {
   font-size: 0.8rem; padding: 8px 10px; border-radius: 8px; display: none;
 }
+.verify-banner[hidden] { display: none !important; }
 .verify-banner.pass { display: block; background: #10b9811f; border: 1px solid #10b98166; color: #6ee7b7; }
 .verify-banner.fail { display: block; background: #ef44441f; border: 1px solid #ef444466; color: #fca5a5; }
 

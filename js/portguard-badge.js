@@ -31,7 +31,7 @@ export class PortGuardCorridorBadge extends BaseElement {
     const sla = Math.max(5, Number(this.getAttribute("sla")) || 32);
 
     const exists = CORRIDORS.some((c) => c.id === corridorId);
-    const evalResult = evaluateAllCorridors({ teuCount: teu, targetSlaDays: sla }, {}, undefined, 500);
+    const evalResult = evaluateAllCorridors({ laneFilter: "all", teuCount: teu, targetSlaDays: sla }, {}, undefined, 500);
     const row = evalResult.corridors.find((c) => c.corridorId === corridorId) || evalResult.corridors[0];
 
     const tierColor =

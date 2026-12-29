@@ -59,39 +59,52 @@
               <option value="East Asia -> ASEAN Hub">East Asia -&gt; ASEAN Hub</option>
             </select>
           </label>
-          <label>
-            Volume (TEU)
-            <input id="input-teu" type="number" min="1" max="500" value="12" />
-          </label>
-          <label>
-            Cargo Value / TEU (USD)
-            <input id="input-cargo-val" type="number" min="1000" max="2000000" step="1000" value="85000" />
-          </label>
-          <label>
-            Target SLA (Days)
-            <input id="input-sla" type="number" min="5" max="90" value="32" />
-          </label>
-          <label>
-            Stockout Penalty ($/TEU/day)
-            <input id="input-penalty" type="number" min="0" max="25000" step="50" value="650" />
-          </label>
-          <label>
-            Reporting Currency (ECB FX)
-            <select id="input-currency">
-              <option value="USD">USD</option>
-              <option value="EUR">EUR</option>
-              <option value="HKD">HKD</option>
-              <option value="SGD">SGD</option>
-              <option value="CNY">CNY</option>
-              <option value="GBP">GBP</option>
-              <option value="JPY">JPY</option>
-            </select>
-          </label>
+            <label>
+              Volume (TEU)
+              <input id="input-teu" type="number" min="1" max="500" value="20" />
+            </label>
+            <label>
+              Cargo Value / TEU (USD)
+              <input id="input-cargo-val" type="number" min="1000" max="2000000" step="1000" value="85000" />
+            </label>
+            <label>
+              Target SLA (Days)
+              <input id="input-sla" type="number" min="5" max="90" value="39" />
+            </label>
+            <label>
+              Stockout Penalty ($/TEU/day)
+              <input id="input-penalty" type="number" min="0" max="25000" step="50" value="650" />
+            </label>
+            <label>
+              Wasserstein DRO Radius ε ($/TEU)
+              <input id="input-epsilon" type="number" min="0" max="500" step="25" value="100" />
+            </label>
+            <label>
+              Whole-Shipment SLA Floor β
+              <select id="input-beta">
+                <option value="0" selected>Unconstrained (0%)</option>
+                <option value="0.80">80% Whole-Shipment SLA</option>
+                <option value="0.90">90% Whole-Shipment SLA</option>
+                <option value="0.95">95% Whole-Shipment SLA</option>
+              </select>
+            </label>
+            <label>
+              Reporting Currency (ECB FX)
+              <select id="input-currency">
+                <option value="USD">USD</option>
+                <option value="EUR">EUR</option>
+                <option value="HKD">HKD</option>
+                <option value="SGD">SGD</option>
+                <option value="CNY">CNY</option>
+                <option value="GBP">GBP</option>
+                <option value="JPY">JPY</option>
+              </select>
+            </label>
         </div>
 
         <label class="slider-label">
-          <span>Risk Aversion λ (0 = Pure E[Cost], 1 = Pure CVaR-95 Tail Risk): <strong id="lambda-value">0.45</strong></span>
-          <input id="input-lambda" type="range" min="0" max="1" step="0.05" value="0.45" />
+          <span>Risk Aversion λ (0 = Pure E[Cost], 1 = Pure CVaR-95 Tail Risk): <strong id="lambda-value">1.00</strong></span>
+          <input id="input-lambda" type="range" min="0" max="1" step="0.05" value="1.00" />
         </label>
 
         <!-- Private sly_data vault -->

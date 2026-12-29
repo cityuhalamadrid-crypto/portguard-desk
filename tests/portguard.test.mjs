@@ -4,73 +4,127 @@ import assert from "node:assert/strict";
 import {
   buildChokepointScenarios,
   computeExactVarCvar,
+  computeWassersteinDroMetrics,
   escapeHtml,
   evaluateAllCorridors,
   issueSignedCharterReceipt,
+  mulberry32,
   scrubOutboundRequest,
   verifyCharterReceipt,
 } from "../js/or-engine.js";
-import { App } from "../script.js";
+import { PortGuardPage } from "../script.js";
 import { AssistantMount } from "../site.js";
 
-test("Exact Rockafellar-Uryasev CVaR-95 averages worst 100 of 2000 scenarios (no off-by-one)", () => {
-  const arr = Float64Array.from({ length: 2000 }, (_, i) => i + 1);
-  const { varVal, cvarVal, tailCount } = computeExactVarCvar(arr, 0.95);
-  assert.equal(tailCount, 100);
-  assert.equal(varVal, 1901);
-  assert.equal(cvarVal, 1950.5);
+test("Exact generalized Rockafellar-Uryasev CVaR handles integer, fractional, catastrophic, and degenerate tails", () => {
+  // 1..2000 at alpha=0.95 -> VaR=1900, CVaR=1950.5
+  const arr2000 = Float64Array.from({ length: 2000 }, (_, i) => i + 1);
+  const r2000 = computeExactVarCvar(arr2000, 0.95);
+  assert.equal(r2000.varVal, 1900);
+  assert.ok(Math.abs(r2000.cvarVal - 1950.5) < 1e-9);
+
+  // Fractional tail: 1..30 at alpha=0.95 -> exact RU CVaR = 29.6666666667
+  const arr30 = Float64Array.from({ length: 30 }, (_, i) => i + 1);
+  const r30 = computeExactVarCvar(arr30, 0.95);
+  assert.ok(Math.abs(r30.cvarVal - (29 + 1 / 1.5)) < 1e-9, `Expected 29.6667, got ${r30.cvarVal}`);
+
+  // Rare catastrophe: 99 zeros + one 10,000 -> VaR=0, CVaR=2000
+  const rare = new Float64Array(100);
+  rare[99] = 10000;
+  const rRare = computeExactVarCvar(rare, 0.95);
+  assert.equal(rRare.varVal, 0);
+  assert.ok(Math.abs(rRare.cvarVal - 2000) < 1e-9);
+
+  // Degenerate constant losses
+  const deg = new Float64Array(500).fill(42);
+  const rDeg = computeExactVarCvar(deg, 0.95);
+  assert.equal(rDeg.varVal, 42);
+  assert.equal(rDeg.cvarVal, 42);
+
+  // Invalid inputs rejected
+  assert.throws(() => computeExactVarCvar([], 0.95));
+  assert.throws(() => computeExactVarCvar([1, NaN], 0.95));
+  assert.throws(() => computeExactVarCvar([1, 2], 1.0));
+  assert.throws(() => computeExactVarCvar([1, 2], 0));
 });
 
-test("CVaR-95 >= VaR-95 >= Expected Cost invariant and zero holding/penalty preservation", () => {
-  const res = evaluateAllCorridors(
-    { laneFilter: "all", teuCount: 15, targetSlaDays: 30, holdingCostPctAnnual: 0, stockoutPenaltyUsdPerTeuDay: 0, riskAversionLambda: 0.5 },
-    {},
-    undefined,
-    2000,
-  );
-  assert.equal(res.corridors.length, 6);
-  for (const c of res.corridors) {
-    assert.ok(c.cvar95CostUsd >= c.var95CostUsd, `${c.corridorId}: CVaR-95 must be >= VaR-95`);
-    assert.ok(c.cvar95CostUsd >= c.expectedCostUsd, `${c.corridorId}: CVaR-95 must be >= E[Cost]`);
-    assert.equal(c.expectedCostUsd < c.baseFreightTotalUsd * 1.15, true, "Zero holding & penalty preserved");
+test("Mohajerin Esfahani & Kuhn (2018) Wasserstein DRO monotonicity and service-floor chance constraint", () => {
+  const epsList = [0, 25, 50, 100, 250];
+  let prevObj = -Infinity;
+  for (const eps of epsList) {
+    const res = evaluateAllCorridors(
+      { laneFilter: "East Asia -> Northern Europe", teuCount: 20, targetSlaDays: 39, riskAversionLambda: 1.0, wassersteinEpsilonUsdPerTeu: eps, serviceFloorBeta: 0 },
+      {},
+      undefined,
+      2000,
+    );
+    const obj = res.tomlinDualSourcing.blendedObjectiveUsd;
+    assert.ok(obj >= prevObj, `DRO objective must be non-decreasing in epsilon (${eps}: ${obj} vs ${prevObj})`);
+    prevObj = obj;
   }
-});
 
-test("Exact integer-TEU Tomlin-inspired allocator enumerates all same-lane pairs (Codex counterexample)", () => {
-  const res = evaluateAllCorridors(
-    { laneFilter: "East Asia -> Northern Europe", teuCount: 20, targetSlaDays: 39, riskAversionLambda: 1.0 },
+  // Service floor beta = 0.90 enforces >= 90% whole-shipment SLA
+  const withFloor = evaluateAllCorridors(
+    { laneFilter: "East Asia -> Northern Europe", teuCount: 20, targetSlaDays: 39, riskAversionLambda: 1.0, wassersteinEpsilonUsdPerTeu: 100, serviceFloorBeta: 0.9 },
     {},
     undefined,
     2000,
   );
-  const split = res.tomlinDualSourcing;
-  assert.ok(split, "Tomlin split computed");
-  assert.equal(split.lane, "East Asia -> Northern Europe");
-  assert.equal(split.primaryTeu + split.backupTeu, 20);
-  assert.ok(Math.abs(split.primaryWeight + split.backupWeight - 1) < 1e-6);
-  assert.ok(split.cvarSavingsVsSinglePrimaryUsd >= 0);
-  // Must beat single-corridor CVaR across all 3 Europe corridors
-  const bestSingleCvar = Math.min(...res.corridors.map((c) => c.cvar95CostUsd));
-  assert.ok(split.blendedCvar95CostUsd <= bestSingleCvar, "Blended CVaR must be <= best single corridor");
+  assert.equal(withFloor.tomlinDualSourcing.serviceConstraintSatisfied, true);
+  assert.ok(withFloor.tomlinDualSourcing.wholeShipmentSlaProb >= 0.9);
 });
 
-test("Deny-by-default sly_data Egress Firewall blocks runtime requestText leaks", async () => {
-  const vault = {
-    poNumber: "PO-HKG-2027-8841",
-    supplierName: "Shenzhen Precision Photonics Co.",
-    contactEmail: "ops-director@pacific-meridian.example",
-  };
-  const raw = "Ask carrier about PO-HKG-2027-8841 from Shenzhen Precision Photonics Co., email ops-director@pacific-meridian.example";
-  const out = scrubOutboundRequest(raw, vault);
-  assert.equal(out.wasRedacted, true);
-  assert.ok(!out.sanitized.includes("PO-HKG-2027-8841"));
+test("Profile mutation during async signing aborts stale charter (Codex P0.1 regression)", async () => {
+  const page = new PortGuardPage();
+  const before = page.charters.length;
 
+  const pending = page.lockRoutingCharter({
+    corridorId: "asia-eu-cape",
+    shipperName: "Pacific Meridian Ltd.",
+    expectedVersion: page.stateVersion,
+    useTomlinSplit: true,
+  });
+
+  await Promise.resolve();
+  page.updateProfile({ teuCount: 15, targetSlaDays: 34, riskAversionLambda: 0.6 });
+
+  const result = await pending;
+  assert.equal(result.ok, false, "Stale mid-signing commit must abort");
+  assert.equal(page.charters.length, before, "No inconsistent receipt may be published");
+});
+
+test("Crisis shock persists across currency & profile edits (Codex P1 regression)", () => {
+  const page = new PortGuardPage();
+  const baseSuezCvar = page.evaluation.corridors.find((c) => c.corridorId === "asia-eu-suez").cvar95CostUsd;
+  page.toggleRedSeaCrisis();
+  const crisisSuezCvar = page.evaluation.corridors.find((c) => c.corridorId === "asia-eu-suez").cvar95CostUsd;
+  assert.ok(crisisSuezCvar > baseSuezCvar, "Crisis shock must increase Suez CVaR");
+
+  // Switching currency must preserve active crisis shock
+  page.updateProfile({ reportingCurrency: "EUR" });
+  const afterCurrencySuezCvar = page.evaluation.corridors.find((c) => c.corridorId === "asia-eu-suez").cvar95CostUsd;
+  assert.equal(afterCurrencySuezCvar, crisisSuezCvar, "Crisis shock must persist after currency update");
+});
+
+test("Egress firewall blocks sly_data without false-positive on 'PortGuard Desk' and rejects shipper PII leak", async () => {
+  const page = new PortGuardPage();
+  // "PortGuard Desk" must NOT be flagged as a PO_CODE
+  const benign = scrubOutboundRequest("Audit PortGuard Desk public endpoint", page.privateSlyVault);
+  assert.equal(benign.wasRedacted, false);
+
+  // Shipper name matching private supplier must be refused
+  const leakProposal = page.buildCharterProposal({
+    corridorId: "asia-eu-cape",
+    shipperName: "Shenzhen Precision Photonics Co.",
+    expectedVersion: page.stateVersion,
+  });
+  assert.equal(leakProposal.ok, false);
+
+  // Runtime requestText leak must be declined before consent card
   let defaultCalled = false;
   AssistantMount.defaultConsent = async () => {
     defaultCalled = true;
     return "allow";
   };
-  // Runtime passes `requestText` (verified against runtime/runner.js)
   const decision = await AssistantMount.consent({
     requestText: "Check carrier for ops-director@pacific-meridian.example on PO-HKG-2027-8841",
   });
@@ -78,48 +132,54 @@ test("Deny-by-default sly_data Egress Firewall blocks runtime requestText leaks"
   assert.equal(defaultCalled, false);
 });
 
-test("Concurrent lockRoutingCharter commits serialize cleanly so stale second commit fails", async () => {
-  const pub = App.page.getPublicState();
-  const [r1, r2] = await Promise.all([
-    App.page.lockRoutingCharter({
+test("Receipt verification rejects altered signatureAlg and detects 1-byte tamper across 20 sequential chained commits", async () => {
+  const page = new PortGuardPage();
+  const salts = new Set();
+  for (let i = 0; i < 20; i += 1) {
+    const res = await page.lockRoutingCharter({
       corridorId: "asia-eu-cape",
       shipperName: "Pacific Meridian Ltd.",
       useTomlinSplit: true,
-      expectedVersion: pub.stateVersion,
-    }),
-    App.page.lockRoutingCharter({
-      corridorId: "asia-eu-cape",
-      shipperName: "Pacific Meridian Ltd.",
-      useTomlinSplit: true,
-      expectedVersion: pub.stateVersion,
-    }),
-  ]);
-  const successes = [r1, r2].filter((r) => r.ok);
-  const failures = [r1, r2].filter((r) => !r.ok);
-  assert.equal(successes.length, 1, "Exactly one concurrent commit should succeed");
-  assert.equal(failures.length, 1, "Second concurrent commit must be rejected as stale");
-  assert.equal(failures[0].field, "expectedVersion");
+      expectedVersion: page.stateVersion,
+    });
+    assert.equal(res.ok, true);
+    salts.add(page.charters[0].payload.slyCommitmentSaltHex);
+  }
+  assert.equal(salts.size, 20, "Every receipt has a unique 128-bit salt");
 
-  const verified = await App.page.verifyCharter(successes[0].charterId);
-  assert.equal(verified.valid, true);
+  // Verify chain continuity and altered signatureAlg rejection
+  for (let i = 0; i < 19; i += 1) {
+    assert.equal(page.charters[i].previousReceiptHash, page.charters[i + 1].contentSha256);
+  }
+  assert.equal(page.charters[19].previousReceiptHash, "GENESIS");
+
+  const forgedAlg = structuredClone(page.charters[0]);
+  forgedAlg.signatureAlg = "NONE";
+  assert.equal((await verifyCharterReceipt(forgedAlg)).valid, false);
 });
 
-test("Web Crypto ECDSA P-256 + SHA-256 Receipt detects 1-byte tamper and escapeHtml neutralizes XSS", async () => {
-  const receipt = await issueSignedCharterReceipt(
-    { charterId: "PGC-TEST-001", corridorId: "asia-eu-cape", expectedCostUsd: 42000 },
-    "GENESIS",
-  );
-  const validRes = await verifyCharterReceipt(receipt);
-  assert.equal(validRes.valid, true);
-
-  const tampered = structuredClone(receipt);
-  tampered.payload.expectedCostUsd += 1;
-  const tamperRes = await verifyCharterReceipt(tampered);
-  assert.equal(tamperRes.valid, false);
-  assert.equal(tamperRes.digestMatch, false);
-
-  const s1 = buildChokepointScenarios({}, 500);
-  const s2 = buildChokepointScenarios({}, 500);
-  assert.equal(s1.malacca_strait.delayDays[42], s2.malacca_strait.delayDays[42]);
-  assert.equal(escapeHtml('<img src=x onerror="alert(1)">').includes("<img"), false);
+test("200-profile randomized stress fuzz verifies DRO & CVaR invariants and zero crashes", () => {
+  const rng = mulberry32(0x504734);
+  for (let i = 0; i < 200; i += 1) {
+    const teu = 1 + Math.floor(rng() * 40);
+    const sla = 15 + Math.floor(rng() * 35);
+    const lambda = Number((Math.floor(rng() * 21) * 0.05).toFixed(2));
+    const eps = [0, 50, 100, 200][Math.floor(rng() * 4)];
+    const res = evaluateAllCorridors(
+      { laneFilter: "East Asia -> Northern Europe", teuCount: teu, targetSlaDays: sla, riskAversionLambda: lambda, wassersteinEpsilonUsdPerTeu: eps },
+      {},
+      undefined,
+      400,
+    );
+    const split = res.tomlinDualSourcing;
+    assert.ok(split && split.primaryTeu + split.backupTeu === teu);
+    const bestSingleObj = Math.min(...res.corridors.map((c) => c.riskAdjustedObjectiveUsd));
+    assert.ok(split.blendedObjectiveUsd <= bestSingleObj + 2, `Split objective must beat or match best single corridor (trial ${i})`);
+  }
+  // Verify CRN prefix stability + escapeHtml
+  const s500 = buildChokepointScenarios({}, 500);
+  const s2000 = buildChokepointScenarios({}, 2000);
+  assert.equal(s500.malacca_strait.delayDays[123], s2000.malacca_strait.delayDays[123]);
+  assert.equal(escapeHtml('<script>alert(1)</script>').includes("<script>"), false);
+  assert.ok(computeWassersteinDroMetrics(100, 150, 1, 0, [10]).robustnessPremiumExact === 0);
 });

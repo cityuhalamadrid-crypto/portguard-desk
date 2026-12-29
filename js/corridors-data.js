@@ -207,12 +207,14 @@ export const BASELINE_FX_RATES = {
 
 export const DEFAULT_SHIPMENT_PROFILE = {
   laneFilter: "East Asia -> Northern Europe",
-  teuCount: 12,
+  teuCount: 20,
   cargoValuePerTeuUsd: 85000,
-  targetSlaDays: 32,
+  targetSlaDays: 39,
   holdingCostPctAnnual: 18,
   stockoutPenaltyUsdPerTeuDay: 650,
-  riskAversionLambda: 0.45, // 0 = pure expected cost, 1 = pure CVaR-95 tail risk
+  riskAversionLambda: 1.0,
+  wassersteinEpsilonUsdPerTeu: 100,
+  serviceFloorBeta: 0.0,
   reportingCurrency: "USD",
 };
 
