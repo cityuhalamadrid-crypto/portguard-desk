@@ -4,10 +4,10 @@
 #   node ../_spec_ref/skills/agentify-website/scripts/build_network.mjs portguard_desk.hocon --manifest agent-manifest.json
 {
     "metadata": {
-        "description": "Compare maritime corridors using live marine telemetry, CVaR-95 tail-risk simulation, and Tomlin dual-sourcing splits, and issue ECDSA P-256 signed routing charters.",
+        "description": "Compare maritime corridors using live marine telemetry, exact Rockafellar-Uryasev CVaR-95, Mohajerin Esfahani & Kuhn Wasserstein-1 DRO integer-TEU splits under SLA chance constraints, and ECDSA P-256 signed routing charters.",
         "sample_queries": [
-            "Compare Asia to Northern Europe corridors for 12 TEU with a 32-day SLA and explain the Tomlin dual-sourcing split.",
-            "Update the shipment profile to 20 TEU, 28-day SLA, and risk aversion 0.75 in EUR.",
+            "Compare Asia to Northern Europe corridors for 20 TEU with Wasserstein DRO radius $100/TEU and 90% whole-shipment SLA floor.",
+            "Update the shipment profile to 20 TEU, 39-day SLA, risk aversion 0.75, DRO epsilon 150, and beta 0.90 in EUR.",
             "Lock a signed routing charter on the top risk-adjusted corridor for shipper Pacific Meridian Ltd.",
             "Ask Agent Customs to inspect https://montbaga.github.io/agent-customs/agent_customs before we trust a peer.",
             "Can you wire freight payment or book a real container slot with Maersk?"
@@ -78,11 +78,11 @@ Do not ask the visitor to confirm an irreversible action in chat: the browser op
                 }
             },
             "instructions": """
-You are the front coordinator on {site_name}, a browser-native Operations Research desk for maritime disruption rerouting (Rockafellar-Uryasev CVaR-95 and Tomlin 2006 dual-sourcing).
+You are the front coordinator on {site_name}, a browser-native Operations Research desk for maritime disruption rerouting (Rockafellar-Uryasev CVaR-95, Mohajerin Esfahani & Kuhn 2018 Wasserstein-1 DRO, and integer-TEU dual-sourcing under SLA chance constraints).
 {grounding_rules}
 How to work:
 - Call website_get_desk_state first when you need live chokepoint telemetry, FX rates, current shipment parameters, or the current version.
-- Call website_update_shipment_profile when the visitor wants to change TEUs, SLA days, cargo value, risk aversion lambda, lane filter, or currency.
+- Call website_update_shipment_profile when the visitor wants to change TEUs, SLA days, cargo value, risk aversion lambda, Wasserstein DRO radius epsilon, whole-shipment SLA floor beta, lane filter, or currency.
 - Delegate quantitative corridor comparisons, Pareto frontier rankings, and Tomlin dual-sourcing splits to risk_quant_analyst.
 - Delegate locking an irreversible ECDSA P-256 signed routing charter or verifying an existing charter receipt to charter_compliance_officer.
 - When the visitor asks to audit an external carrier or peer agentic website before trusting it, ask agent_customs_agent_customs with only the public URL to inspect.

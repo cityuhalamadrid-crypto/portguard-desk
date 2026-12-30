@@ -81,6 +81,18 @@ class SiteActions {
             maximum: 1,
             description: "Risk-aversion weight lambda in [0, 1] (0=Expected Cost, 1=CVaR-95).",
           },
+          wassersteinEpsilonUsdPerTeu: {
+            type: "number",
+            minimum: 0,
+            maximum: 500,
+            description: "Mohajerin Esfahani & Kuhn (2018) Wasserstein-1 DRO ambiguity radius epsilon in USD/TEU.",
+          },
+          serviceFloorBeta: {
+            type: "number",
+            minimum: 0,
+            maximum: 0.99,
+            description: "Hard whole-shipment on-time SLA chance constraint floor beta (e.g. 0, 0.8, 0.9, 0.95).",
+          },
           reportingCurrency: {
             type: "string",
             enum: SUPPORTED_CURRENCIES,
@@ -106,6 +118,8 @@ class SiteActions {
           teuCount: { type: "integer", minimum: 1, maximum: 500 },
           targetSlaDays: { type: "integer", minimum: 5, maximum: 90 },
           riskAversionLambda: { type: "number", minimum: 0, maximum: 1 },
+          wassersteinEpsilonUsdPerTeu: { type: "number", minimum: 0, maximum: 500 },
+          serviceFloorBeta: { type: "number", minimum: 0, maximum: 0.99 },
           reportingCurrency: { type: "string", enum: SUPPORTED_CURRENCIES },
         },
       },
