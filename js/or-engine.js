@@ -490,6 +490,12 @@ export function evaluateAllCorridors(profileInput = {}, liveReadings = {}, fxDat
     .sort((a, b) => a._objectiveExact - b._objectiveExact)
     .map(({ _costSamples, _transitSamples, _expectedCostExact, _cvar95Exact, _objectiveExact, ...pub }) => pub);
 
+  const distinctLanes = new Set(ranked.map((c) => c.lane));
+  const recommendedByLane = {};
+  for (const c of ranked) {
+    if (!recommendedByLane[c.lane]) recommendedByLane[c.lane] = c.corridorId;
+  }
+
   return {
     profile,
     fx: {
@@ -501,7 +507,8 @@ export function evaluateAllCorridors(profileInput = {}, liveReadings = {}, fxDat
     },
     chokepoints: Object.values(chokepointMap),
     corridors: ranked,
-    recommendedCorridorId: ranked[0]?.corridorId || null,
+    recommendedCorridorId: distinctLanes.size === 1 ? ranked[0]?.corridorId || null : null,
+    recommendedByLane,
     tomlinDualSourcing: dualSourcing,
     simulationTrials: trials,
     correlationModel: "Fixed-Seed Common Random Numbers (CRN) per Chokepoint",

@@ -568,8 +568,8 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
     const plan = ctx.actions.prepare({ kind: "action", action: entry.ref, arguments: args });
     // The private keys the action reads go with the call, outside the model's arguments.
     plan[0].slyData = pickSlyData(ctx.slyData, registered.slyData.reads);
-    // A partner's write is confirmed in the partner's own window, not on this page.
-    const confirm = registered.effect === "irreversible" && ctx.isTop
+    // Both irreversible and visible-state write actions on the top page require visitor confirmation.
+    const confirm = (registered.effect === "irreversible" || registered.effect === "write") && ctx.isTop
       ? ctx.confirmWebsiteActions : async () => true;
     const receipts = await ctx.actions.execute(plan, confirm, crypto.randomUUID());
     const receipt = receipts?.[0];

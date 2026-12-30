@@ -158,9 +158,11 @@ test("Egress firewall blocks sly_data without false-positive on 'PortGuard Desk'
   assert.equal(slaRefused.ok, false, "Infeasible SLA charter must be refused");
   assert.equal(slaRefused.field, "serviceFloorBeta");
 
-  // Mixed "all" lanes must not compute a cross-destination Tomlin split
+  // Mixed "all" lanes must not compute a cross-destination Tomlin split OR a cross-lane global winner
   const allLanesEval = evaluateAllCorridors({ laneFilter: "all" }, {}, undefined, 400);
   assert.equal(allLanesEval.tomlinDualSourcing, null);
+  assert.equal(allLanesEval.recommendedCorridorId, null);
+  assert.ok(allLanesEval.recommendedByLane["East Asia -> Northern Europe"]);
 });
 
 test("Receipt verification rejects altered signatureAlg and detects 1-byte tamper across 20 sequential chained commits", async () => {
