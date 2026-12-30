@@ -347,9 +347,10 @@ export function solveTomlinDualSourcing(
     if (!byLane.has(r.lane)) byLane.set(r.lane, []);
     byLane.get(r.lane).push(r);
   }
+  // Never mix corridors across different destination lanes (e.g. Singapore vs Europe)
+  if (byLane.size !== 1) return null;
   const multiLanes = [...byLane.entries()].filter(([, arr]) => arr.length >= 2);
   if (multiLanes.length === 0) return null;
-  multiLanes.sort((a, b) => b[1].length - a[1].length);
   const [targetLane, laneCorridors] = multiLanes[0];
 
   const singleBest = [...laneCorridors].sort((a, b) => a._objectiveExact - b._objectiveExact)[0];
@@ -446,6 +447,11 @@ export function solveTomlinDualSourcing(
   const chosen = bestFeasible || bestUnconstrained;
   if (!chosen) return null;
   const { _objExact, ...cleanBest } = chosen;
+  cleanBest.infeasible = beta > 0 && !bestFeasible;
+  if (cleanBest.infeasible) {
+    cleanBest.serviceConstraintSatisfied = false;
+    cleanBest.rationale = `INFEASIBLE SLA FLOOR: Best available allocation achieves only ${(cleanBest.wholeShipmentSlaProb * 100).toFixed(1)}% whole-shipment SLA, below required β=${Math.round(beta * 100)}%. Charter commitment is blocked until target SLA is increased or β is lowered.`;
+  }
   return cleanBest;
 }
 

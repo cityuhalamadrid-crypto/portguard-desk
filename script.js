@@ -237,7 +237,17 @@ export class PortGuardPage {
       return {
         ok: false,
         field: "useTomlinSplit",
-        reason: `Dual-corridor split is unavailable for single-corridor lane "${corridor.lane}". Uncheck dual-sourcing or switch to East Asia -> Northern Europe.`,
+        reason: `Dual-corridor split is unavailable for lane "${corridor.lane}" (or when viewing mixed "all" lanes). Select a single multi-corridor lane or uncheck dual-sourcing.`,
+      };
+    }
+
+    const candidateSlaProb = useSplit ? split.wholeShipmentSlaProb : corridor.onTimeSlaProb;
+    const requiredBeta = Number(this.profile.serviceFloorBeta || 0);
+    if (requiredBeta > 0 && candidateSlaProb < requiredBeta - 1e-12) {
+      return {
+        ok: false,
+        field: "serviceFloorBeta",
+        reason: `Infeasible SLA floor β=${Math.round(requiredBeta * 100)}%: selected allocation achieves only ${(candidateSlaProb * 100).toFixed(1)}% whole-shipment on-time probability. Increase targetSlaDays or lower β before signing.`,
       };
     }
 
@@ -590,11 +600,15 @@ export class PortGuardPage {
 
     const marinePill = byId("pill-marine");
     if (marinePill) {
+      const liveCount = this.liveMarine.liveCount ?? Object.keys(this.liveMarine.readings || {}).length;
+      const totalCp = this.liveMarine.totalChokepoints ?? 4;
       marinePill.textContent = this.crisisMode
         ? "Marine Telemetry: RED SEA CRISIS SHOCK"
         : this.liveMarine.source === "live_open_meteo_marine"
-          ? "Marine Telemetry: LIVE Open-Meteo"
-          : "Marine Telemetry: Published Baseline";
+          ? `Marine Telemetry: LIVE Open-Meteo (${liveCount}/${totalCp})`
+          : this.liveMarine.source === "partial_open_meteo_marine"
+            ? `Marine Telemetry: PARTIAL Open-Meteo (${liveCount}/${totalCp})`
+            : "Marine Telemetry: Published Baseline";
       marinePill.dataset.live = !this.crisisMode && this.liveMarine.source === "live_open_meteo_marine" ? "true" : "false";
     }
     const fxPill = byId("pill-fx");

@@ -119,17 +119,48 @@ test("Egress firewall blocks sly_data without false-positive on 'PortGuard Desk'
   });
   assert.equal(leakProposal.ok, false);
 
-  // Runtime requestText leak must be declined before consent card
+  // Runtime requestText leak must be declined before consent card — EVEN after "always" consent
+  const { Engine } = await import("../runtime/engine.js");
+  const mockEngine = new Engine({ originUrl: "https://portguard.local" });
+  mockEngine.onConsent = AssistantMount.consent;
+  AssistantMount.rememberedOrigins.clear();
   let defaultCalled = false;
   AssistantMount.defaultConsent = async () => {
     defaultCalled = true;
-    return "allow";
+    return "always";
   };
-  const decision = await AssistantMount.consent({
+  const cleanFirst = await mockEngine.requestConsent({
+    peerOrigin: "https://peer.example",
+    requestText: "Check public Asia-Europe routing options",
+  });
+  assert.equal(cleanFirst, "allow");
+  assert.equal(defaultCalled, true);
+
+  // Subsequent call with leaked private email MUST STILL BE BLOCKED despite remembered "always"
+  defaultCalled = false;
+  const leakedSecond = await mockEngine.requestConsent({
+    peerOrigin: "https://peer.example",
     requestText: "Check carrier for ops-director@pacific-meridian.example on PO-HKG-2027-8841",
   });
-  assert.equal(decision, "decline");
+  assert.equal(leakedSecond, "decline", "Remembered 'always' consent must never bypass egress firewall");
   assert.equal(defaultCalled, false);
+
+  // Hard SLA floor beta enforcement: infeasible charter MUST be refused
+  const slaPage = new PortGuardPage();
+  slaPage.updateProfile({ targetSlaDays: 10, serviceFloorBeta: 0.9 });
+  assert.equal(slaPage.evaluation.tomlinDualSourcing.infeasible, true);
+  const slaRefused = await slaPage.lockRoutingCharter({
+    corridorId: "asia-eu-cape",
+    shipperName: "Pacific Meridian Ltd.",
+    useTomlinSplit: true,
+    expectedVersion: slaPage.stateVersion,
+  });
+  assert.equal(slaRefused.ok, false, "Infeasible SLA charter must be refused");
+  assert.equal(slaRefused.field, "serviceFloorBeta");
+
+  // Mixed "all" lanes must not compute a cross-destination Tomlin split
+  const allLanesEval = evaluateAllCorridors({ laneFilter: "all" }, {}, undefined, 400);
+  assert.equal(allLanesEval.tomlinDualSourcing, null);
 });
 
 test("Receipt verification rejects altered signatureAlg and detects 1-byte tamper across 20 sequential chained commits", async () => {

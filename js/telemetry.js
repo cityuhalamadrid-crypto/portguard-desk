@@ -50,9 +50,19 @@ export async function fetchLiveMarineTelemetry() {
         };
       }
     });
+    const liveCount = Object.keys(readings).length;
+    const totalChokepoints = CHOKEPOINTS.length;
+    const source =
+      liveCount === totalChokepoints
+        ? "live_open_meteo_marine"
+        : liveCount > 0
+          ? "partial_open_meteo_marine"
+          : "published_baseline";
     return {
-      ok: Object.keys(readings).length > 0,
-      source: Object.keys(readings).length > 0 ? "live_open_meteo_marine" : "published_baseline",
+      ok: liveCount === totalChokepoints,
+      liveCount,
+      totalChokepoints,
+      source,
       readings,
       fetchedAt: new Date().toISOString(),
     };

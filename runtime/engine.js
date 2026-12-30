@@ -184,9 +184,9 @@ export class Engine {
   // "always" per origin; defaults to allow when no UI hook is attached (headless).
   async requestConsent(info, composition = null) {
     return this.askVisitor(async () => {
-      if (this.consent.get(info.peerOrigin) === "always") return "allow";
+      const remembered = this.consent.get(info.peerOrigin) === "always";
       if (typeof this.onConsent !== "function") return "allow";
-      const decision = await this.onConsent(info);
+      const decision = await this.onConsent({ ...info, remembered });
       if (decision === "always") { this.consent.set(info.peerOrigin, "always"); return "allow"; }
       if (decision === "allow" || decision === "decline") return decision;
       // An unknown hook answer must not open a cross-site call.

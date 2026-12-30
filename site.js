@@ -95,9 +95,11 @@ export class AssistantMount {
     return confirmed;
   }
 
+  static rememberedOrigins = new Set();
+
   static async consent(request) {
-    // Active deny-by-default sly_data Egress Firewall: inspect runtime's `requestText`
-    // (plus fallback fields) and fail-closed before any cross-origin peer dispatch.
+    // Active deny-by-default sly_data Egress Firewall: ALWAYS runs on every cross-origin
+    // peer dispatch, even after a visitor previously clicked "Always allow" for this origin.
     const outboundText =
       typeof request === "string"
         ? request
@@ -118,7 +120,14 @@ export class AssistantMount {
       }
       return "decline";
     }
+    const peerOrigin = request?.peerOrigin || "";
+    if (request?.remembered || (peerOrigin && AssistantMount.rememberedOrigins.has(peerOrigin))) {
+      return "allow";
+    }
     const answer = await AssistantMount.defaultConsent(request);
+    if (answer === "always" && peerOrigin) {
+      AssistantMount.rememberedOrigins.add(peerOrigin);
+    }
     AssistantMount.keepFocusInChat();
     return answer;
   }
@@ -218,6 +227,7 @@ export class AssistantMount {
   }
 
   static keepFocusInChat() {
+    if (typeof document === "undefined") return;
     const input = document.querySelector("#ns-in");
     if (input && typeof input.focus === "function") {
       input.focus();
