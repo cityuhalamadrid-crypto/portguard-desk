@@ -687,7 +687,7 @@ export class PortGuardPage {
       <circle cx="212" cy="70" r="5" fill="${colorOf("suez_canal")}" /><text x="219" y="69" fill="#e2e8f0" font-size="9">Suez</text>
       <circle cx="185" cy="152" r="5" fill="${colorOf("cape_good_hope")}" /><text x="193" y="156" fill="#e2e8f0" font-size="9">Cape of Good Hope</text>
       <circle cx="115" cy="36" r="5" fill="#38bdf8" /><text x="58" y="39" fill="#e2e8f0" font-size="9.5" font-weight="700">Rotterdam</text>
-      <text x="14" y="155" fill="#94a3b8" font-size="9">Lines: Cyan/Red=Suez · Amber=Cape · Dashed Green=Sea-Air DXB</text>
+      <text x="526" y="15" text-anchor="end" fill="#94a3b8" font-size="9">Routes: Cyan/Red=Suez · Amber=Cape · Dashed Green=Sea-Air DXB</text>
     `;
   }
 
@@ -718,22 +718,31 @@ export class PortGuardPage {
     const sx = (v) => pad.left + ((v - minX) / (maxX - minX)) * (W - pad.left - pad.right);
     const sy = (v) => H - pad.bottom - ((v - minY) / (maxY - minY)) * (H - pad.top - pad.bottom);
 
+    const tomlinCx = tomlin ? sx(tomlin.blendedExpectedCostUsd) : 0;
+    const tomlinCy = tomlin ? sy(tomlin.worstCaseCvar95Usd) : 0;
+    const tomlinAnchor = tomlinCx > W - 150 ? "end" : "start";
+    const tomlinTextX = tomlinAnchor === "end" ? tomlinCx - 10 : tomlinCx + 10;
     const tomlinDot =
       tomlin
-        ? `<circle cx="${sx(tomlin.blendedExpectedCostUsd).toFixed(1)}" cy="${sy(tomlin.worstCaseCvar95Usd).toFixed(1)}" r="7" fill="#10b981" stroke="#ecfdf5" stroke-width="2" />
-           <text x="${sx(tomlin.blendedExpectedCostUsd) + 10}" y="${sy(tomlin.worstCaseCvar95Usd) + 4}" fill="#6ee7b7" font-size="10.5" font-weight="700">DRO Split ($${Math.round(tomlin.worstCaseCvar95Usd / 1000)}k)</text>`
+        ? `<circle cx="${tomlinCx.toFixed(1)}" cy="${tomlinCy.toFixed(1)}" r="7" fill="#10b981" stroke="#ecfdf5" stroke-width="2" />
+           <text x="${tomlinTextX.toFixed(1)}" y="${(tomlinCy + 4).toFixed(1)}" text-anchor="${tomlinAnchor}" fill="#6ee7b7" font-size="10.5" font-weight="700">DRO Split ($${Math.round(tomlin.worstCaseCvar95Usd / 1000)}k)</text>`
         : "";
 
     const dots = rows
       .map((r, idx) => {
-        const cx = sx(r.expectedCostUsd).toFixed(1);
-        const cy = sy(r.worstCaseCvar95Usd).toFixed(1);
+        const cxNum = sx(r.expectedCostUsd);
+        const cyNum = sy(r.worstCaseCvar95Usd);
+        const cx = cxNum.toFixed(1);
+        const cy = cyNum.toFixed(1);
         const fill = idx === 0 ? "#f59e0b" : r.isParetoOptimal ? "#38bdf8" : "#64748b";
         const shortLabel = `${r.corridorId.replace("asia-", "")} ($${Math.round(r.worstCaseCvar95Usd / 1000)}k)`;
+        const anchor = cxNum > W - 155 ? "end" : "start";
+        const tx = anchor === "end" ? cxNum - 8 : cxNum + 8;
+        const ty = cyNum < pad.top + 14 ? cyNum + 14 : cyNum - 6;
         return `
           <g>
             <circle cx="${cx}" cy="${cy}" r="${idx === 0 ? 6.5 : 5}" fill="${fill}" stroke="#0f172a" stroke-width="1.5" />
-            <text x="${Number(cx) + 8}" y="${Number(cy) - 6}" fill="#e2e8f0" font-size="10">${shortLabel}</text>
+            <text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" fill="#e2e8f0" font-size="10">${shortLabel}</text>
           </g>`;
       })
       .join("");
