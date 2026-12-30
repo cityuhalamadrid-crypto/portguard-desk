@@ -470,6 +470,10 @@ export class PortGuardPage {
       if (v) this.selectedCorridorId = v;
     });
 
+    byId("btn-run-agent-crisis")?.addEventListener("click", () => {
+      this.runAgenticCrisisWalkthrough();
+    });
+
     byId("btn-crisis-toggle")?.addEventListener("click", () => {
       this.toggleRedSeaCrisis();
       const btn = byId("btn-crisis-toggle");
@@ -614,10 +618,18 @@ export class PortGuardPage {
     const fxPill = byId("pill-fx");
     if (fxPill) {
       const fx = this.evaluation.fx;
-      fxPill.textContent =
-        fx.source === "live_ecb_frankfurter"
-          ? `ECB FX LIVE (${fx.date}): 1 USD = ${fx.rate} ${fx.reportingCurrency}`
-          : `FX Baseline: 1 USD = ${fx.rate} ${fx.reportingCurrency}`;
+      const eurRef = Number(this.fxData?.rates?.EUR || 0.92).toFixed(2);
+      if (fx.reportingCurrency === "USD") {
+        fxPill.textContent =
+          fx.source === "live_ecb_frankfurter"
+            ? `ECB FX LIVE (${fx.date}): USD Base (1 USD = ${eurRef} EUR)`
+            : `FX Baseline: USD Base (1 USD = ${eurRef} EUR)`;
+      } else {
+        fxPill.textContent =
+          fx.source === "live_ecb_frankfurter"
+            ? `ECB FX LIVE (${fx.date}): 1 USD = ${fx.rate} ${fx.reportingCurrency}`
+            : `FX Baseline: 1 USD = ${fx.rate} ${fx.reportingCurrency}`;
+      }
     }
     const verEl = byId("pill-version");
     if (verEl) verEl.textContent = `State v${this.stateVersion}`;
@@ -642,6 +654,7 @@ export class PortGuardPage {
         .join("");
     }
 
+    this.renderExecutiveComparison();
     this.renderRouteMapSvg();
     this.renderParetoSvg();
     this.renderTomlinBox();
@@ -656,6 +669,87 @@ export class PortGuardPage {
     }
   }
 
+  renderExecutiveComparison() {
+    const strip = document.getElementById("executive-decision-strip");
+    if (!strip) return;
+    const baseProfile = {
+      ...this.profile,
+      laneFilter: "East Asia -> Northern Europe",
+      serviceFloorBeta: 0,
+    };
+    const baseEval = evaluateAllCorridors(baseProfile, this.liveMarine.readings || {}, this.fxData, 1000);
+    const shockReadings = {
+      ...(this.liveMarine.readings || {}),
+      bab_el_mandeb: { waveHeightM: 5.2, wavePeriodS: 12.0, swellHeightM: 3.8, observedAt: "CRISIS_SHOCK", source: "crisis_shock_replay" },
+      suez_canal: { waveHeightM: 4.1, wavePeriodS: 10.5, swellHeightM: 2.9, observedAt: "CRISIS_SHOCK", source: "crisis_shock_replay" },
+    };
+    const shockUnconstrained = evaluateAllCorridors(baseProfile, shockReadings, this.fxData, 1000);
+    const shockSla90 = evaluateAllCorridors({ ...baseProfile, serviceFloorBeta: 0.9 }, shockReadings, this.fxData, 1000);
+
+    const bT = baseEval.tomlinDualSourcing;
+    const sT = shockUnconstrained.tomlinDualSourcing;
+    const fT = shockSla90.tomlinDualSourcing;
+    if (!bT || !sT || !fT) return;
+
+    const deltaCost = fT.worstCaseCvar95Usd - sT.worstCaseCvar95Usd;
+    const slaJump = ((fT.wholeShipmentSlaProb - sT.wholeShipmentSlaProb) * 100).toFixed(1);
+
+    strip.innerHTML = `
+      <div class="exec-card">
+        <span class="exec-k">1. Normal Baseline</span>
+        <span class="exec-v">${bT.primaryTeu} ${escapeHtml(bT.primaryName.split("(")[1]?.replace(")", "") || "Primary")}${bT.backupTeu > 0 ? ` + ${bT.backupTeu} ${escapeHtml(bT.backupName.split("(")[1]?.replace(")", "") || "Backup")}` : ""}</span>
+        <span class="exec-sub">SLA ${(bT.wholeShipmentSlaProb * 100).toFixed(1)}% · Worst CVaR $${bT.worstCaseCvar95Usd.toLocaleString()}</span>
+      </div>
+      <div class="exec-card">
+        <span class="exec-k">2. Red Sea Shock (Unconstrained)</span>
+        <span class="exec-v">${sT.primaryTeu} ${escapeHtml(sT.primaryName.split("(")[1]?.replace(")", "") || "Primary")}${sT.backupTeu > 0 ? ` + ${sT.backupTeu} ${escapeHtml(sT.backupName.split("(")[1]?.replace(")", "") || "Backup")}` : ""}</span>
+        <span class="exec-sub">SLA ${(sT.wholeShipmentSlaProb * 100).toFixed(1)}% · Worst CVaR $${sT.worstCaseCvar95Usd.toLocaleString()}</span>
+      </div>
+      <div class="exec-card">
+        <span class="exec-k">3. Shock + 90% SLA Floor (β=0.9)</span>
+        <span class="exec-v">${fT.infeasible ? "INFEASIBLE (Blocked)" : `${fT.primaryTeu} ${escapeHtml(fT.primaryName.split("(")[1]?.replace(")", "") || "Primary")}${fT.backupTeu > 0 ? ` + ${fT.backupTeu} ${escapeHtml(fT.backupName.split("(")[1]?.replace(")", "") || "Backup")}` : ""}`}</span>
+        <span class="exec-sub">SLA ${(fT.wholeShipmentSlaProb * 100).toFixed(1)}% · Worst CVaR $${fT.worstCaseCvar95Usd.toLocaleString()}</span>
+      </div>
+      <div class="exec-card highlight">
+        <span class="exec-k">Incremental Cost of 90% SLA</span>
+        <span class="exec-v">${fT.infeasible ? "Raise SLA Days" : `${deltaCost >= 0 ? "+" : ""}$${deltaCost.toLocaleString()}`}</span>
+        <span class="exec-sub">${fT.infeasible ? "No allocation meets β=90%" : `Buys +${slaJump}% on-time probability (Deterministic Replay)`}</span>
+      </div>
+    `;
+  }
+
+  runAgenticCrisisWalkthrough() {
+    const t0 = performance.now();
+    // 1. Activate Red Sea Crisis Shock + 20 TEU + 39d SLA + 90% SLA Floor
+    this.crisisMode = true;
+    this.updateProfile({
+      laneFilter: "East Asia -> Northern Europe",
+      teuCount: 20,
+      targetSlaDays: 39,
+      wassersteinEpsilonUsdPerTeu: 100,
+      serviceFloorBeta: 0.9,
+    });
+    const btnCrisis = document.getElementById("btn-crisis-toggle");
+    if (btnCrisis) btnCrisis.textContent = "Exit Red Sea Crisis Shock";
+
+    // 2. Run real Egress Firewall check against a synthetic peer dispatch containing private sly_data
+    const leakedPayload = `Inspect carrier for ${this.privateSlyVault.supplierName} (${this.privateSlyVault.poNumber}, ${this.privateSlyVault.contactEmail})`;
+    const fwCheck = this.testEgressScrub(leakedPayload);
+    const t = this.evaluation.tomlinDualSourcing;
+    const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
+
+    const traceEl = document.getElementById("agent-walkthrough-trace");
+    if (traceEl) {
+      traceEl.hidden = false;
+      traceEl.innerHTML = `
+        <div class="trace-step"><span><span class="trace-agent">1. portguard_coordinator</span> → <code>website_get_desk_state</code> (Deterministic Walkthrough · Zero Key Needed)</span><span class="trace-ok">State v${this.stateVersion} · ${elapsedMs}ms</span></div>
+        <div class="trace-step"><span><span class="trace-agent">2. risk_quant_analyst</span> → Red Sea Crisis Shock + <code>website_compare_corridors_cvar(ε=$100, β=90%)</code></span><span class="trace-ok">${t ? `${t.primaryTeu} TEU ${escapeHtml(t.primaryName)} · SLA ${(t.wholeShipmentSlaProb * 100).toFixed(1)}% · Worst CVaR $${t.worstCaseCvar95Usd.toLocaleString()}` : "Evaluated"}</span></div>
+        <div class="trace-step"><span><span class="trace-agent">3. Egress Firewall (Pre-Peer Dispatch)</span> → Attempted cross-origin send with private supplier + PO</span><span class="trace-block">BLOCKED (${fwCheck.blocked.map((b) => b.type).join(", ")})</span></div>
+        <div class="trace-step"><span><span class="trace-agent">4. charter_compliance_officer</span> → Ready for human confirmation on <code>website_lock_routing_charter</code></span><span class="trace-ok">Awaiting Human Sign-Off ↓</span></div>
+      `;
+    }
+  }
+
   renderRouteMapSvg() {
     const svg = document.getElementById("route-map-svg");
     const banner = document.getElementById("crisis-banner");
@@ -663,7 +757,11 @@ export class PortGuardPage {
       if (this.crisisMode) {
         const t = this.evaluation.tomlinDualSourcing;
         banner.hidden = false;
-        banner.textContent = `RED SEA CRISIS SHOCK ACTIVE (Bab el-Mandeb 5.2m / Suez 4.1m): Wasserstein-DRO (ε=$${this.profile.wassersteinEpsilonUsdPerTeu}/TEU, β=${Math.round(this.profile.serviceFloorBeta * 100)}%) optimal plan -> ${t ? `${t.primaryTeu} TEU ${t.primaryName}${t.backupTeu > 0 ? ` + ${t.backupTeu} TEU ${t.backupName}` : ""} (Worst-Case CVaR $${t.worstCaseCvar95Usd.toLocaleString()}, Whole-Shipment SLA ${(t.wholeShipmentSlaProb * 100).toFixed(1)}%)` : this.evaluation.corridors[0]?.name}.`;
+        if (t && t.infeasible) {
+          banner.textContent = `RED SEA CRISIS SHOCK — INFEASIBLE SLA FLOOR (β=${Math.round(this.profile.serviceFloorBeta * 100)}%): Best available allocation reaches only ${(t.wholeShipmentSlaProb * 100).toFixed(1)}% whole-shipment SLA. Charter signing is BLOCKED until target SLA days increase or β is lowered.`;
+        } else {
+          banner.textContent = `RED SEA CRISIS SHOCK ACTIVE (Bab el-Mandeb 5.2m / Suez 4.1m): Wasserstein-DRO (ε=$${this.profile.wassersteinEpsilonUsdPerTeu}/TEU, β=${Math.round(this.profile.serviceFloorBeta * 100)}%) optimal plan -> ${t ? `${t.primaryTeu} TEU ${t.primaryName}${t.backupTeu > 0 ? ` + ${t.backupTeu} TEU ${t.backupName}` : ""} (Worst-Case CVaR $${t.worstCaseCvar95Usd.toLocaleString()}, Whole-Shipment SLA ${(t.wholeShipmentSlaProb * 100).toFixed(1)}%)` : this.evaluation.corridors[0]?.name}.`;
+        }
       } else {
         banner.hidden = true;
       }
