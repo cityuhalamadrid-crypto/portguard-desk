@@ -34,9 +34,9 @@
     <section class="card">
       <div class="top">
         <div>
-          <span class="tag">EXTERNAL SHIPPER PORTAL · CONSUMES PORTGUARD DESK PUBLIC ACTIONS</span>
-          <h1>Pacific Meridian Procurement Portal (Cross-Origin Interop Harness)</h1>
-          <p class="sub">Demonstrates an independent shipper portal discovering PortGuard Desk's MVP Profile 0.3 manifest, enforcing pre-dispatch <code>sly_data</code> redaction, invoking public Wasserstein DRO-CVaR corridor comparison, and verifying ECDSA P-256 receipts.</p>
+          <span class="tag">PARTNER CONFORMANCE HARNESS · SAME-ORIGIN REFERENCE DEMO</span>
+          <h1>Pacific Meridian Procurement Portal (PortGuard Desk Conformance Harness)</h1>
+          <p class="sub">Reference client harness demonstrating PortGuard Desk's MVP Profile 0.3 manifest discovery, pre-dispatch <code>sly_data</code> redaction, Wasserstein DRO-CVaR corridor comparison, and 128-bit salted ECDSA P-256 receipt verification.</p>
         </div>
         <a class="btn sec" href="../">← Back to PortGuard Desk</a>
       </div>
@@ -61,7 +61,15 @@
   </div>
 
   <script type="module">
-    import { evaluateAllCorridors, issueSignedCharterReceipt, scrubOutboundRequest, verifyCharterReceipt } from "../js/or-engine.js";
+    import {
+      canonicalJson,
+      evaluateAllCorridors,
+      issueSignedCharterReceipt,
+      randomSaltHex,
+      scrubOutboundRequest,
+      sha256Hex,
+      verifyCharterReceipt,
+    } from "../js/or-engine.js";
 
     const logEl = document.getElementById("interop-log");
     const addStep = (title, statusCls, statusText, detailObj) => {
@@ -145,8 +153,10 @@
         },
       );
 
-      // Step 4: Sign & Verify ECDSA P-256 Charter Receipt
+      // Step 4: Sign & Verify ECDSA P-256 Charter Receipt with proper 128-bit salted sly_data commitment
       const t3 = performance.now();
+      const slyCommitmentSaltHex = randomSaltHex(16);
+      const privateSlyCommitmentSha256 = await sha256Hex(`${slyCommitmentSaltHex}:${canonicalJson(privateVault)}`);
       const receipt = await issueSignedCharterReceipt(
         {
           charterId: `PG-INTEROP-${Date.now().toString(36).toUpperCase()}`,
@@ -158,8 +168,9 @@
           cvar95CostUsd: split.blendedCvar95CostUsd,
           worstCaseCvar95Usd: split.worstCaseCvar95Usd,
           wholeShipmentSlaProb: split.wholeShipmentSlaProb,
+          slyCommitmentSaltHex,
+          privateSlyCommitmentSha256,
         },
-        privateVault,
         "GENESIS",
       );
       const vPass = await verifyCharterReceipt(receipt);
