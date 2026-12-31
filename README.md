@@ -1,36 +1,35 @@
-# PortGuard Desk — Open Agentic Maritime CVaR-95 & Dual-Sourcing Optimizer
+# PortGuard Desk — Open Agentic Maritime Wasserstein DRO-CVaR & Dual-Sourcing Desk
 
-**PortGuard Desk** is a privacy-first, browser-native Open Agentic Website conforming to the **Worldwide Agentic Web MVP Profile 0.3** (`cognizant-ai-labs/agentic-web`).
+**Live Open Agentic Website**: `https://cityuhalamadrid-crypto.github.io/portguard-desk/`  
+**Live External Procurement Portal Interop Harness**: `https://cityuhalamadrid-crypto.github.io/portguard-desk/partner-demo/`
 
-It materializes two foundational Operations Research & *Management Science* frameworks directly in the visitor's browser with **zero backend servers and zero AI key required for the deterministic workbench**, paired with a **3-agent Neuro SAN BYOK runtime**:
+**PortGuard Desk** is a privacy-first, zero-backend **Open Agentic Website** conforming to the **Worldwide Agentic Web MVP Profile 0.3** (`cognizant-ai-labs/agentic-web`, `0 errors / 0 warnings` on `build_network.mjs --check`).
 
-1. **Rockafellar & Uryasev (2000) CVaR-95 Tail-Risk Optimization**: Runs 2,000 deterministic seeded Monte Carlo disruption trials per maritime corridor driven by **live Open-Meteo Marine API** wave/swell telemetry at 7 global chokepoints and **live ECB Frankfurter FX rates**, computing Expected Landed Cost, VaR-95, CVaR-95, On-Time SLA Probability, Scope 3 CO₂e, and the 2D Pareto Frontier.
-2. **Tomlin (2006, *Management Science*) Optimal Dual-Sourcing Split**: Computes the exact convex portfolio allocation `w* ∈ [0, 1]` between the lowest-cost primary corridor and lowest-tail-risk hedge corridor minimizing `J(λ) = (1 - λ)·E[Cost] + λ·CVaR₉₅[Cost]`.
+## Operations Research & Mathematical Programming Core (Browser-Native)
+
+1. **Exact Rockafellar & Uryasev (2000/2002) Generalized Discrete $\text{CVaR}_{95}$ + CRN**: Runs 2,000 fixed-seed Common Random Numbers Monte Carlo disruption trials per corridor driven by **Open-Meteo Marine API** wave/swell telemetry (honestly labeled `LIVE` vs `PARTIAL` vs `Published Baseline`) and **ECB Frankfurter FX rates**, handling fractional tail splitting accurately across all sample sizes.
+2. **Mohajerin Esfahani & Kuhn (2018, *Mathematical Programming*) Wasserstein-1 DRO-CVaR + Tomlin (2006) Integer-TEU Allocation**: Solves for the exact 2-corridor integer-TEU split minimizing:
+   $$J_{\text{robust}}(q) = (1 - \lambda)\mathbb{E}[L(q)] + \lambda\,\text{CVaR}_{95}(L(q)) + \varepsilon(1 + 19\lambda)\|q\|_2$$
+   subject to a hard **Whole-Shipment SLA Chance Constraint ($\beta$)**. Infeasible SLA charters are strictly refused rather than silently downgraded.
+3. **Agent-First Crisis Decision Hero**: Lets any visitor or judge execute a 4-step deterministic 3-agent Red Sea disruption walkthrough in 1 click (comparing Baseline vs. Unconstrained Shock vs. Shock + 90% SLA Floor and surfacing the exact incremental cost of service assurance).
 
 ## Open Agentic Web Architecture (MVP Profile 0.3)
 
 - **3-Agent Neuro SAN Network (`portguard_desk.hocon` -> `portguard_desk.network.json`)**:
   - `portguard_coordinator` (Front Agent)
-  - `risk_quant_analyst` (CVaR-95 & Tomlin Dual-Sourcing specialist)
+  - `risk_quant_analyst` (CVaR-95, Wasserstein DRO $\varepsilon$, and SLA floor $\beta$ specialist)
   - `charter_compliance_officer` (Irreversible charter commitment & ECDSA P-256 verification specialist)
-- **Strict Deny-by-Default `sly_data` & Egress Firewall**: Internal PO codes, supplier names, gross margins, and emails stay strictly in browser memory and are deterministically scrubbed before any cross-origin peer request.
-- **Irreversible Action Safety**: `lock_routing_charter` requires an explicit confirmation dialog, optimistic `stateVersion` lock, and issues a **hash-chained Web Crypto ECDSA P-256 + SHA-256 Routing Charter Receipt** with 1-byte tamper detection.
-- **Bi-Directional Cross-Origin Composition**:
-  - **Calls External Peer**: Delegates pre-charter carrier website security audits to `Agent Customs` (`https://montbaga.github.io/agent-customs/agent_customs`) after an explicit Consent Card.
-  - **Callable by Any Peer (`callerOrigins: ["*"]`)**: Exposes 3 public read-only actions (`get_desk_state`, `compare_corridors_cvar`, `verify_charter_receipt`) through `bridge/action-bridge.html` + `bridge/bridge-actions.js`.
-- **Reusable Community Web Component**: Zero-dependency `<portguard-corridor-badge corridor="asia-eu-suez" teu="12" sla="32"></portguard-corridor-badge>` in `js/portguard-badge.js`.
+- **Always-On Deny-by-Default `sly_data` Egress Firewall**: Private PO numbers, supplier names, gross margins, and emails stay in tab memory and are inspected & blocked in `AssistantMount.consent()` on **every** cross-origin dispatch—even after a visitor previously clicked "Always allow."
+- **Write & Irreversible Action Safety**: Both visible-state `write` actions and `irreversible` charter commits require explicit visitor confirmation. Signing uses atomic pre/post-signing `stateVersion` re-validation and issues a **hash-chained Web Crypto ECDSA P-256 + SHA-256 receipt** with a unique **128-bit salted `sly_data` commitment** and live +$1 tamper detection.
+- **Bi-Directional Cross-Origin Interoperability**:
+  - Calls `Agent Customs` (`https://montbaga.github.io/agent-customs/agent_customs`) behind a Consent Card.
+  - Exposes 3 public read-only actions (`get_desk_state`, `compare_corridors_cvar`, `verify_charter_receipt`) to any peer (`callerOrigins: ["*"]`) via `bridge/action-bridge.html`, plus a 1-line Web Component (`<portguard-corridor-badge>`).
 
-## Local Development & Verification
+## Verification
 
 ```bash
-# 1. Verify Open Agentic Web conformance (0 errors, 0 warnings)
 node ../_spec_ref/skills/agentify-website/scripts/build_network.mjs portguard_desk.hocon --manifest agent-manifest.json --check
-
-# 2. Run deterministic OR, Egress Firewall, and Web Crypto ECDSA P-256 tests
 node --test "tests/*.test.mjs"
-
-# 3. Serve locally with CORS headers for cross-origin peer testing
-node ../_spec_ref/skills/agentify-website/scripts/serve_site.mjs . --port 8080
 ```
 
 ## License

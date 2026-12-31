@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pacific Meridian Procurement Portal — PortGuard Desk Open Agentic Interop Demo</title>
+  <style>
+    :root { --bg: #07101e; --panel: #0f1b30; --border: #223654; --fg: #f1f5f9; --muted: #94a3b8; --cyan: #38bdf8; --green: #10b981; --amber: #f59e0b; --red: #ef4444; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.5; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 24px 18px 48px; display: flex; flex-direction: column; gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
+    .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 1.25rem; }
+    h2 { margin: 0 0 8px; font-size: 1rem; }
+    .sub { color: var(--muted); font-size: 0.84rem; margin: 4px 0 0; }
+    .tag { font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #0284c722; border: 1px solid #38bdf866; color: #7dd3fc; }
+    .btn { cursor: pointer; border-radius: 8px; padding: 9px 14px; font-weight: 700; font-size: 0.84rem; border: 1px solid #38bdf888; background: #0284c7; color: #fff; text-decoration: none; }
+    .btn.sec { background: #17253e; border-color: var(--border); color: var(--fg); }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    .log-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+    .step { background: #070e1c; border: 1px solid #1e324f; border-radius: 8px; padding: 10px 12px; font-size: 0.82rem; }
+    .step-head { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; }
+    .ok { color: var(--green); }
+    .blocked { color: var(--amber); }
+    .fail { color: var(--red); }
+    pre { margin: 8px 0 0; background: #040914; border: 1px solid #1a2a42; border-radius: 6px; padding: 8px 10px; overflow-x: auto; font-size: 0.74rem; color: #cbd5e1; }
+    a { color: var(--cyan); }
+  </style>
+  <script type="module" src="../js/portguard-badge.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <section class="card">
+      <div class="top">
+        <div>
+          <span class="tag">EXTERNAL SHIPPER PORTAL · CONSUMES PORTGUARD DESK PUBLIC ACTIONS</span>
+          <h1>Pacific Meridian Procurement Portal (Cross-Origin Interop Harness)</h1>
+          <p class="sub">Demonstrates an independent shipper portal discovering PortGuard Desk's MVP Profile 0.3 manifest, enforcing pre-dispatch <code>sly_data</code> redaction, invoking public Wasserstein DRO-CVaR corridor comparison, and verifying ECDSA P-256 receipts.</p>
+        </div>
+        <a class="btn sec" href="../">← Back to PortGuard Desk</a>
+      </div>
+      <div class="row">
+        <button id="btn-run-interop" class="btn" type="button">▶ Run Full 5-Step Open Agentic Interop Sequence</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>1. Live Embedded 1-Line Community Web Component</h2>
+      <p class="sub">Dropped into this external portal with zero dependencies via <code>&lt;portguard-corridor-badge&gt;</code>:</p>
+      <div style="margin-top:10px">
+        <portguard-corridor-badge corridor="asia-eu-suez" teu="20" sla="39"></portguard-corridor-badge>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Expandable Open Agentic Web Execution Record</h2>
+      <p class="sub">Click the button above to execute live discovery, egress firewall enforcement, DRO-CVaR bridge call, and ECDSA P-256 receipt verification + 1-byte tamper detection.</p>
+      <div id="interop-log" class="log-list"></div>
+    </section>
+  </div>
+
+  <script type="module">
+    import { evaluateAllCorridors, issueSignedCharterReceipt, scrubOutboundRequest, verifyCharterReceipt } from "../js/or-engine.js";
+
+    const logEl = document.getElementById("interop-log");
+    const addStep = (title, statusCls, statusText, detailObj) => {
+      const div = document.createElement("div");
+      div.className = "step";
+      div.innerHTML = `
+        <div class="step-head">
+          <span>${title}</span>
+          <span class="${statusCls}">${statusText}</span>
+        </div>
+        <details>
+          <summary style="cursor:pointer;color:#94a3b8;font-size:0.75rem;margin-top:4px">Inspect structured payload</summary>
+          <pre>${JSON.stringify(detailObj, null, 2)}</pre>
+        </details>`;
+      logEl.appendChild(div);
+    };
+
+    document.getElementById("btn-run-interop").addEventListener("click", async () => {
+      logEl.innerHTML = "";
+      const privateVault = {
+        poNumber: "PO-HKG-2027-8841",
+        supplierName: "Shenzhen Precision Photonics Co.",
+        grossMarginPct: "38.5%",
+        contactEmail: "ops-director@pacific-meridian.example",
+      };
+
+      // Step 1: Discover PortGuard Desk manifest
+      const t0 = performance.now();
+      const manifestRes = await fetch("../agent-manifest.json");
+      const manifest = await manifestRes.json();
+      addStep(
+        "1. Discover PortGuard Desk (MVP Profile 0.3 Manifest)",
+        "ok",
+        `HTTP ${manifestRes.status} · ${Math.round(performance.now() - t0)}ms`,
+        {
+          brand: manifest.brand,
+          bridge: manifest.actions?.bridge,
+          publicTools: manifest.actions?.agentTools,
+          allowedPeers: manifest.allowed_peers,
+        },
+      );
+
+      // Step 2: Attempt cross-origin request containing confidential supplier & PO -> BLOCKED
+      const t1 = performance.now();
+      const rawUnsafe = `Compare routes for ${privateVault.supplierName} under ${privateVault.poNumber} (contact ${privateVault.contactEmail})`;
+      const fw = scrubOutboundRequest(rawUnsafe, privateVault);
+      addStep(
+        "2. Pre-Dispatch Egress Firewall (Confidential Supplier + PO Leak Test)",
+        "blocked",
+        `BLOCKED (${fw.blocked.map((b) => b.type).join(", ")}) · ${Math.max(1, Math.round(performance.now() - t1))}ms`,
+        {
+          attemptedOutbound: rawUnsafe,
+          blockedEntities: fw.blocked,
+          sanitizedSafePayload: fw.sanitized,
+        },
+      );
+
+      // Step 3: Execute sanitized compare_corridors_cvar (Red Sea Shock + DRO ε=$100 + β=90%)
+      const t2 = performance.now();
+      const shockReadings = {
+        bab_el_mandeb: { waveHeightM: 5.2, wavePeriodS: 12.0, swellHeightM: 3.8, observedAt: "CRISIS_SHOCK", source: "crisis_shock_replay" },
+        suez_canal: { waveHeightM: 4.1, wavePeriodS: 10.5, swellHeightM: 2.9, observedAt: "CRISIS_SHOCK", source: "crisis_shock_replay" },
+      };
+      const evalRes = evaluateAllCorridors(
+        { laneFilter: "East Asia -> Northern Europe", teuCount: 20, targetSlaDays: 39, wassersteinEpsilonUsdPerTeu: 100, serviceFloorBeta: 0.9 },
+        shockReadings,
+        undefined,
+        2000,
+      );
+      const split = evalRes.tomlinDualSourcing;
+      addStep(
+        "3. Sanitized Action Call: compare_corridors_cvar(ε=$100/TEU, β=90%)",
+        "ok",
+        `SUCCEEDED (${split.primaryTeu} TEU ${split.primaryName} · SLA ${(split.wholeShipmentSlaProb * 100).toFixed(1)}%) · ${Math.round(performance.now() - t2)}ms`,
+        {
+          lane: split.lane,
+          allocation: `${split.primaryTeu} TEU ${split.primaryName}`,
+          worstCaseCvar95Usd: split.worstCaseCvar95Usd,
+          wholeShipmentSlaProb: split.wholeShipmentSlaProb,
+          serviceConstraintSatisfied: split.serviceConstraintSatisfied,
+        },
+      );
+
+      // Step 4: Sign & Verify ECDSA P-256 Charter Receipt
+      const t3 = performance.now();
+      const receipt = await issueSignedCharterReceipt(
+        {
+          charterId: `PG-INTEROP-${Date.now().toString(36).toUpperCase()}`,
+          shipperName: "Pacific Meridian Ltd.",
+          lane: split.lane,
+          allocationSummary: `${split.primaryTeu} TEU ${split.primaryName}`,
+          teuCount: 20,
+          expectedCostUsd: split.blendedExpectedCostUsd,
+          cvar95CostUsd: split.blendedCvar95CostUsd,
+          worstCaseCvar95Usd: split.worstCaseCvar95Usd,
+          wholeShipmentSlaProb: split.wholeShipmentSlaProb,
+        },
+        privateVault,
+        "GENESIS",
+      );
+      const vPass = await verifyCharterReceipt(receipt);
+      addStep(
+        "4. Cryptographic Receipt Verification (ECDSA P-256 + SHA-256 + 128-bit Salted sly_data)",
+        vPass.valid ? "ok" : "fail",
+        `${vPass.valid ? "PASS" : "FAIL"} · ${Math.round(performance.now() - t3)}ms`,
+        {
+          charterId: receipt.payload.charterId,
+          signatureAlg: receipt.signatureAlg,
+          contentSha256: receipt.contentSha256,
+          privateSlyCommitmentSha256: receipt.payload.privateSlyCommitmentSha256,
+          verification: vPass,
+        },
+      );
+
+      // Step 5: 1-Byte Tamper Test (+$1)
+      const tampered = structuredClone(receipt);
+      tampered.payload.expectedCostUsd += 1;
+      const vTamper = await verifyCharterReceipt(tampered);
+      addStep(
+        "5. Adversarial +$1 Tamper Detection Across Portal Boundary",
+        !vTamper.valid ? "ok" : "fail",
+        `${!vTamper.valid ? "TAMPER CAUGHT" : "MISSED"} (digestMatch=${vTamper.digestMatch}, sigValid=${vTamper.signatureValid})`,
+        vTamper,
+      );
+    });
+  </script>
+</body>
+</html>

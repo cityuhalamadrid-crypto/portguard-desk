@@ -68,6 +68,8 @@ class BridgeActions {
           teuCount: { type: "integer", minimum: 1, maximum: 500 },
           targetSlaDays: { type: "integer", minimum: 5, maximum: 90 },
           riskAversionLambda: { type: "number", minimum: 0, maximum: 1 },
+          wassersteinEpsilonUsdPerTeu: { type: "number", minimum: 0, maximum: 500 },
+          serviceFloorBeta: { type: "number", minimum: 0, maximum: 0.99 },
           reportingCurrency: { type: "string", enum: SUPPORTED_CURRENCIES },
         },
       },
